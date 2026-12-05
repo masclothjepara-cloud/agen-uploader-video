@@ -75,7 +75,7 @@ def generate_metadata(topic):
     {{"title": "Judul menarik maksimal 70 karakter", "description": "Deskripsi singkat 2 kalimat + 3 hashtag relevan", "tags": ["shorts", "viral", "konten"]}}
     """
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=prompt,
     )
     clean_text = response.text.strip().removeprefix("```json").removesuffix("```").strip()
