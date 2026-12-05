@@ -26,16 +26,14 @@ def get_latest_telegram_video():
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/getUpdates"
     res = requests.get(url).json()
     updates = res.get("result", [])
-    print(f"Jumlah pesan ditemukan di antrean Telegram: {len(updates)}")
+    print(f"Jumlah pesan ditemukan: {len(updates)}")
     
     for update in updates:
         msg = update.get("message", {})
         chat_id = str(msg.get("chat", {}).get("id", ""))
         update_id = update["update_id"]
-        print(f"Mengecek pesan ID {update_id} dari Chat ID: {chat_id} (Target: {ALLOWED_CHAT_ID})")
         
         if chat_id != ALLOWED_CHAT_ID:
-            print("Chat ID tidak cocok, melewati pesan...")
             continue
 
         file_id = None
@@ -51,7 +49,7 @@ def get_latest_telegram_video():
             ).json()
             
             if not file_info.get("ok"):
-                send_telegram_notif("⚠️ Gagal mengunduh video: ukuran file melebihi batas 20 MB Bot Telegram.")
+                send_telegram_notif("⚠️ Gagal mengunduh: ukuran video melebihi batas 20 MB Bot Telegram.")
                 requests.get(f"{url}?offset={update_id + 1}")
                 return None, None
                 
