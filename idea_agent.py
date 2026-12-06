@@ -12,13 +12,24 @@ YT_CLIENT_ID = os.environ["YT_CLIENT_ID"].strip()
 YT_CLIENT_SECRET = os.environ["YT_CLIENT_SECRET"].strip()
 YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"].strip()
 
-# Sesuaikan deskripsi niche channel Anda di bawah ini agar ide makin relevan
-NICHE_CHANNEL = "Konten kreatif, edukasi ringan, tips praktis, dan storytelling singkat yang menarik untuk audiens Indonesia"
+# ==============================================================================
+# PENGATURAN KHUSUS CHANNEL FABEL & DONGENG ANAK INDONESIA
+# ==============================================================================
+NICHE_CHANNEL = (
+    "Cerita fabel hewan (seperti kancil, kura-kura, semut, gajah, kelinci, burung hantu, "
+    "atau hewan nusantara lainnya) dan dongeng anak Indonesia berdurasi 35-45 detik "
+    "dengan alur cerita seru, ramah anak, bebas kekerasan, dan memiliki pesan moral positif yang jelas."
+)
+GAYA_BAHASA = (
+    "Ceria, hangat, ekspresif seperti pendongeng anak (storyteller), kalimat pendek dan berirama "
+    "agar mudah dibacakan untuk voice-over serta mudah dipahami anak-anak Indonesia."
+)
+TARGET_AUDIENS = "Anak-anak usia 3-10 tahun dan orang tua di Indonesia yang mencari tontonan edukatif."
+# ==============================================================================
 
 client = genai.Client(api_key=GEMINI_KEY)
 
 def send_telegram_long(text):
-    # Memecah pesan otomatis jika lebih dari 4000 karakter agar tidak terpotong Telegram
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     for i in range(0, len(text), 4000):
         chunk = text[i:i+4000]
@@ -68,30 +79,36 @@ def get_recent_channel_videos():
 
 def generate_daily_ideas(channel_context):
     prompt = f"""
-    Kamu adalah Creative Director & Scriptwriter ahli untuk YouTube Shorts.
-    Berikut data channel YouTube klienmu:
+    Kamu adalah Creative Director & Penulis Naskah Dongeng Anak spesialis YouTube Shorts.
+    Berikut riwayat channel YouTube klienmu:
     {channel_context}
 
-    Fokus Niche Channel: {NICHE_CHANNEL}
+    SPESIFIKASI WAJIB:
+    - Niche Utama: {NICHE_CHANNEL}
+    - Gaya Bahasa Voice-Over: {GAYA_BAHASA}
+    - Target Audiens: {TARGET_AUDIENS}
 
     Tugasmu:
-    1. Analisis singkat (2 kalimat) pola judul/topik mana yang paling potensial dari riwayat di atas (atau peluang terbaik jika channel masih baru).
-    2. Buatkan 3 IDE KONTEN BARU yang segar, berpotensi tinggi viral/FYB di Shorts, beserta DRAF SKRIP SIAP REKAM (durasi 30-45 detik).
+    1. Analisis singkat (2 kalimat) karakter hewan atau tema cerita apa yang paling menarik untuk diangkat hari ini tanpa mengulang judul dari riwayat channel di atas.
+    2. Buatkan 3 IDE CERITA FABEL BARU beserta NASKAH VOICE-OVER SIAP REKAM (durasi 35-45 detik) dan PROMPT VISUAL 3D PIXAR-STYLE (bahasa Inggris) per adegan agar mudah dibuat gambar/animasinya.
 
-    Gunakan format teks rapi tanpa Markdown rumit (tanpa tanda ** atau ###) agar enak dibaca di Telegram:
+    Gunakan format teks bersih tanpa tanda ** atau ### agar rapi dibaca di Telegram:
 
-    📊 ANALISIS SINGKAT:
+    📊 ANALISIS CERITA HARI INI:
     [Tulis analisis 2 kalimat]
 
     ━━━━━━━━━━━━━━━━━━━━
-    💡 IDE 1: [Judul Konsep]
-    🎣 Hook (0-3 detik): "[Kalimat pembuka yang bikin penonton berhenti scroll]"
-    🎙️ Isi Skrip: "[Naskah narasi padat & mengalir]"
-    🎬 Visual/Adegan: [Saran tampilan video/B-roll]
-    👉 CTA Penutup: "[Ajakan komen/subscribe]"
-    📝 Caption Telegram (untuk dikirim ke bot uploader): [1 kalimat topik singkat]
+    🐾 CERITA 1: [Judul Fabel Menarik]
+    ✨ Pesan Moral: [1 kalimat nilai kebaikan yang diajarkan]
+    🎣 Hook Pembuka (0-3 detik): "[Kalimat pembuka seru yang memancing rasa penasaran anak]"
+    🎙️ Naskah Voice-Over Lengkap: "[Tulis naskah dongeng utuh dari awal, konflik kecil, penyelesaian, sampai pesan moral]"
+    🎨 Prompt Visual Animasi (3 Adegan):
+    - Adegan 1 (Awal): [Prompt gambar bahasa Inggris gaya 3D Pixar cute animal illustration, vertical 9:16]
+    - Adegan 2 (Konflik): [Prompt gambar bahasa Inggris gaya 3D Pixar cute animal illustration, vertical 9:16]
+    - Adegan 3 (Akhir Bahagia): [Prompt gambar bahasa Inggris gaya 3D Pixar cute animal illustration, vertical 9:16]
+    📝 Caption Telegram (untuk dikirim ke bot uploader): [Judul singkat cerita fabel + pesan moral]
 
-    (Ulangi format yang sama untuk IDE 2 dan IDE 3)
+    (Ulangi format yang sama persis untuk CERITA 2 dan CERITA 3)
     """
     response = client.models.generate_content(
         model="gemini-3.5-flash-lite",
@@ -104,9 +121,9 @@ if __name__ == "__main__":
     context = get_recent_channel_videos()
     print(context)
 
-    print("Meracik 3 ide konten & draf skrip dengan Gemini AI...")
+    print("Meracik 3 cerita fabel anak & prompt animasi dengan Gemini AI...")
     ideas_report = generate_daily_ideas(context)
 
-    header = "🌅 BRIEFING IDE KONTEN & SKRIP HARI INI\n\n"
+    header = "🌅 BRIEFING DONGENG FABEL & SKRIP HARI INI\n\n"
     send_telegram_long(header + ideas_report)
-    print("Selesai! Ide konten telah dikirim ke Telegram.")
+    print("Selesai! 3 ide cerita fabel telah dikirim ke Telegram.")
