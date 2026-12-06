@@ -60,7 +60,8 @@ async def create_tts_audio(text, output_path):
 
 def download_scene_image(prompt, output_path, seed):
     encoded_prompt = urllib.parse.quote(prompt)
-    url = f"[https://image.pollinations.ai/prompt/](https://image.pollinations.ai/prompt/){encoded_prompt}?width=1080&height=1920&seed={seed}&nologo=true&model=flux"
+    base_url = "https://image.pollinations.ai/prompt/"
+    url = f"{base_url}{encoded_prompt}?width=1080&height=1920&seed={seed}&nologo=true&model=flux"
     res = requests.get(url, timeout=90)
     res.raise_for_status()
     with open(output_path, "wb") as f:
