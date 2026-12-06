@@ -15,7 +15,7 @@ ALLOWED_CHAT_ID = str(os.environ["TELEGRAM_CHAT_ID"]).strip()
 GEMINI_KEY = os.environ["GEMINI_API_KEY"].strip()
 
 client = genai.Client(api_key=GEMINI_KEY)
-VOICE_NAME = "id-ID-GadisNeural"  # Suara perempuan dewasa ramah untuk mendongeng
+VOICE_NAME = "id-ID-GadisNeural"
 
 def generate_fabel_storyboard():
     prompt = """
@@ -67,7 +67,6 @@ def download_scene_image(prompt, output_path, seed):
     urls = [
         f"{base_url}{encoded_prompt}?width=720&height=1280&seed={seed}&nologo=true&model=turbo",
         f"{base_url}{encoded_prompt}?width=720&height=1280&seed={seed}&nologo=true",
-    ]
     ]
     headers = {"User-Agent": "Mozilla/5.0"}
 
