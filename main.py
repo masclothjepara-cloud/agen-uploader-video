@@ -15,113 +15,142 @@ YT_CLIENT_SECRET = os.environ["YT_CLIENT_SECRET"].strip()
 YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"].strip()
 
 client = genai.Client(api_key=GEMINI_KEY)
+OFFSET_FILE = "last_update_id.txt"
 
-def send_telegram_notif(text):
-    requests.post(
-        f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-        json={"chat_id": ALLOWED_CHAT_ID, "text": text}
-    )
+def get_last_offset():
+    if os.path.exists(OFFSET_FILE):
+        with open(OFFSET_FILE, "r") as f:
+            val = f.read().strip()
+            return int(val) if val.isdigit() else None
+    return None
 
-def get_latest_telegram_video():
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/getUpdates"
-    res = requests.get(url).json()
-    updates = res.get("result", [])
-    print(f"Jumlah pesan ditemukan: {len(updates)}")
-    
-    for update in updates:
-        msg = update.get("message", {})
-        chat_id = str(msg.get("chat", {}).get("id", ""))
-        update_id = update["update_id"]
-        
-        if chat_id != ALLOWED_CHAT_ID:
-            continue
+def save_last_offset(offset):
+    with open(OFFSET_FILE, "w") as f:
+        f.write(str(offset))
 
-        file_id = None
-        if "video" in msg:
-            file_id = msg["video"]["file_id"]
-        elif "document" in msg and msg["document"].get("mime_type", "").startswith("video/"):
-            file_id = msg["document"]["file_id"]
-            
-        if file_id:
-            raw_caption = msg.get("caption", "Video menarik hari ini")
-            file_info = requests.get(
-                f"https://api.telegram.org/bot{BOT_TOKEN}/getFile?file_id={file_id}"
-            ).json()
-            
-            if not file_info.get("ok"):
-                send_telegram_notif("⚠️ Gagal mengunduh: ukuran video melebihi batas 20 MB Bot Telegram.")
-                requests.get(f"{url}?offset={update_id + 1}")
-                return None, None
-                
-            file_path = file_info["result"]["file_path"]
-            video_bytes = requests.get(
-                f"https://api.telegram.org/file/bot{BOT_TOKEN}/{file_path}"
-            ).content
-            
-            with open("video_temp.mp4", "wb") as f:
-                f.write(video_bytes)
-                
-            requests.get(f"{url}?offset={update_id + 1}")
-            return "video_temp.mp4", raw_caption
-            
-    return None, None
+def send_telegram_msg(text):
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    requests.post(url, json={"chat_id": ALLOWED_CHAT_ID, "text": text})
 
-def generate_metadata(topic):
+def generate_fabel_seo(topic_caption):
     prompt = f"""
-    Buatkan metadata SEO untuk video YouTube Shorts berdasarkan topik: '{topic}'.
-    Balas HANYA dengan format JSON valid tanpa backtick atau teks tambahan:
-    {{"title": "Judul menarik maksimal 70 karakter", "description": "Deskripsi singkat 2 kalimat + 3 hashtag relevan", "tags": ["shorts", "viral", "konten"]}}
+    Kamu adalah pakar SEO YouTube Shorts spesialis konten Dongeng Fabel & Edukasi Anak Indonesia.
+    Berdasarkan topik/caption video berikut: "{topic_caption}"
+
+    Buatkan metadata YouTube Shorts yang ramah anak, menarik bagi orang tua, dan optimal untuk pencarian YouTube Indonesia.
+    Balas HANYA dalam format JSON murni tanpa markdown (tanpa ```json):
+    {{
+        "title": "Judul cerita fabel menarik maksimal 60 karakter + wajib akhiri dengan #Shorts",
+        "description": "Ringkasan cerita singkat 2-3 kalimat yang hangat, cantumkan Pesan Moral cerita secara jelas, lalu tutup dengan 5 hashtag relevan seperti #DongengAnak #CeritaFabel #DongengSebelumTidur #AnimasiAnak #Shorts",
+        "tags": ["dongeng anak", "cerita fabel", "dongeng anak indonesia", "cerita hewan", "pesan moral", "animasi anak", "dongeng sebelum tidur", "shorts"]
+    }}
     """
     response = client.models.generate_content(
         model="gemini-3.5-flash-lite",
         contents=prompt,
     )
-    clean_text = response.text.strip().removeprefix("```json").removesuffix("```").strip()
-    return json.loads(clean_text)
+    raw_text = response.text.strip().replace("```json", "").replace("```", "").strip()
+    return json.loads(raw_text)
 
-def upload_to_youtube(video_path, metadata):
+def upload_to_youtube(video_path, seo_data):
     creds = Credentials(
         token=None,
         refresh_token=YT_REFRESH_TOKEN,
-        token_uri="https://oauth2.googleapis.com/token",
+        token_uri="[https://oauth2.googleapis.com/token](https://oauth2.googleapis.com/token)",
         client_id=YT_CLIENT_ID,
         client_secret=YT_CLIENT_SECRET
     )
     youtube = build("youtube", "v3", credentials=creds)
-    
+
     body = {
         "snippet": {
-            "title": metadata.get("title", "Video Baru")[:95],
-            "description": metadata.get("description", ""),
-            "tags": metadata.get("tags", ["shorts"]),
-            "categoryId": "22"
+            "title": seo_data["title"][:100],
+            "description": seo_data["description"],
+            "tags": seo_data["tags"],
+            "categoryId": "1"  # 1 = Film & Animation (cocok untuk animasi fabel)
         },
         "status": {
             "privacyStatus": "public",
-            "selfDeclaredMadeForKids": False
+            "selfDeclaredMadeForKids": True  # Wajib True untuk konten fabel anak
         }
     }
-    
+
     media = MediaFileUpload(video_path, chunksize=-1, resumable=True, mimetype="video/mp4")
-    request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
-    response = request.execute()
+    request = youtube.videos().insert(
+        part="snippet,status",
+        body=body,
+        media_body=media
+    )
+
+    response = None
+    while response is None:
+        status, response = request.next_chunk()
+
     return response["id"]
 
-if __name__ == "__main__":
-    video_file, caption = get_latest_telegram_video()
-    if video_file:
-        send_telegram_notif("⏳ Video diterima! AI sedang meracik judul & mengupload ke YouTube...")
+def process_telegram_queue():
+    offset = get_last_offset()
+    url = f"[https://api.telegram.org/bot](https://api.telegram.org/bot){BOT_TOKEN}/getUpdates"
+    params = {"timeout": 10}
+    if offset:
+        params["offset"] = offset + 1
+
+    res = requests.get(url, params=params).json()
+    updates = res.get("result", [])
+
+    if not updates:
+        print("Tidak ada antrean video baru di Telegram.")
+        return
+
+    for upd in updates:
+        update_id = upd["update_id"]
+        msg = upd.get("message", {})
+        chat_id = str(msg.get("chat", {}).get("id", ""))
+
+        if chat_id != ALLOWED_CHAT_ID:
+            save_last_offset(update_id)
+            continue
+
+        video = msg.get("video") or msg.get("document")
+        if not video:
+            save_last_offset(update_id)
+            continue
+
+        caption = msg.get("caption", "Dongeng fabel hewan yang penuh pesan moral untuk anak Indonesia")
+        file_id = video["file_id"]
+
         try:
-            meta = generate_metadata(caption)
-            video_id = upload_to_youtube(video_file, meta)
-            yt_link = f"https://youtube.com/shorts/{video_id}"
-            send_telegram_notif(
-                f"✅ Berhasil upload ke YouTube!\n\n"
-                f"📌 Judul: {meta['title']}\n"
+            print(f"Mengunduh video dari Telegram (Caption: {caption})...")
+            file_info = requests.get(f"[https://api.telegram.org/bot](https://api.telegram.org/bot){BOT_TOKEN}/getFile?file_id={file_id}").json()
+            file_path = file_info["result"]["file_path"]
+            video_url = f"[https://api.telegram.org/file/bot](https://api.telegram.org/file/bot){BOT_TOKEN}/{file_path}"
+
+            local_filename = f"fabel_{update_id}.mp4"
+            with open(local_filename, "wb") as f:
+                f.write(requests.get(video_url).content)
+
+            print("Menyusun metadata SEO Dongeng Fabel dengan Gemini AI...")
+            seo_data = generate_fabel_seo(caption)
+
+            print(f"Mengunggah ke YouTube (Made for Kids): {seo_data['title']}...")
+            video_id = upload_to_youtube(local_filename, seo_data)
+
+            yt_link = f"[https://youtube.com/shorts/](https://youtube.com/shorts/){video_id}"
+            send_telegram_msg(
+                f"✅ DONGENG FABEL BERHASIL TAYANG!\n\n"
+                f"🎬 Judul: {seo_data['title']}\n"
+                f"👶 Setelan: Made for Kids (Aktif)\n"
                 f"🔗 Link: {yt_link}"
             )
+
+            if os.path.exists(local_filename):
+                os.remove(local_filename)
+
         except Exception as e:
-            print(f"ERROR UPLOAD: {str(e)}")
-            send_telegram_notif(f"❌ Terjadi error saat upload: {str(e)}")
-    else:
-        print("Tidak ada antrean video baru di Telegram.")
+            send_telegram_msg(f"❌ Gagal memproses video fabel:\n{str(e)}")
+            raise e
+        finally:
+            save_last_offset(update_id)
+
+if __name__ == "__main__":
+    process_telegram_queue()
