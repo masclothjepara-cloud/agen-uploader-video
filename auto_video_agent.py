@@ -33,19 +33,19 @@ def generate_fabel_storyboard():
         "scenes": [
             {
                 "narration": "Kalimat narasi adegan 1 (2 kalimat pendek, ceria).",
-                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi karakter & latar dalam bahasa Inggris], bright vibrant colors, children storybook art"
+                "image_prompt": "Vertical 9:16 3D Pixar style cute animal illustration, [deskripsi karakter & latar dalam bahasa Inggris], bright vibrant colors, children storybook art"
             },
             {
                 "narration": "Kalimat narasi adegan 2.",
-                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi adegan 2 dalam bahasa Inggris], bright vibrant colors"
+                "image_prompt": "Vertical 9:16 3D Pixar style cute animal illustration, [deskripsi adegan 2 dalam bahasa Inggris], bright vibrant colors"
             },
             {
                 "narration": "Kalimat narasi adegan 3.",
-                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi adegan 3 dalam bahasa Inggris], bright vibrant colors"
+                "image_prompt": "Vertical 9:16 3D Pixar style cute animal illustration, [deskripsi adegan 3 dalam bahasa Inggris], bright vibrant colors"
             },
             {
                 "narration": "Kalimat narasi adegan 4 beserta pesan moral penutup.",
-                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi akhir bahagia dalam bahasa Inggris], warm lighting"
+                "image_prompt": "Vertical 9:16 3D Pixar style cute animal illustration, [deskripsi akhir bahagia dalam bahasa Inggris], warm lighting"
             }
         ]
     }
@@ -85,24 +85,22 @@ def create_fallback_background(output_path, seed):
 def download_scene_image(prompt, output_path, seed):
     for attempt in range(2):
         try:
-            print(f"Membuat ilustrasi 3D dengan Google Imagen 3 (percobaan {attempt + 1}/2)...")
-            result = client.models.generate_images(
-                model="imagen-3.0-generate-002",
-                prompt=prompt,
-                config=types.GenerateImagesConfig(
-                    number_of_images=1,
-                    output_mime_type="image/jpeg",
-                    aspect_ratio="9:16",
-                    person_generation="ALLOW_ALL",
+            print(f"Membuat ilustrasi 3D dengan Gemini Flash Image (percobaan {attempt + 1}/2)...")
+            response = client.models.generate_content(
+                model="gemini-2.5-flash-image",
+                contents=[f"{prompt}, vertical portrait 9:16 aspect ratio, no text"],
+                config=types.GenerateContentConfig(
+                    response_modalities=["IMAGE"],
+                    image_config=types.ImageConfig(aspect_ratio="9:16"),
                 ),
             )
-            if result.generated_images:
-                img_bytes = result.generated_images[0].image.image_bytes
-                img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
-                img.save(output_path, "JPEG")
-                return
+            for part in response.candidates[0].content.parts:
+                if part.inline_data and part.inline_data.data:
+                    img = Image.open(io.BytesIO(part.inline_data.data)).convert("RGB")
+                    img.save(output_path, "JPEG")
+                    return
         except Exception as e:
-            print(f"Imagen 3 tertunda ({e}), menunggu 5 detik...")
+            print(f"Pembuatan gambar tertunda ({e}), menunggu 5 detik...")
             time.sleep(5)
 
     print("Menggunakan latar warna gradien cadangan agar video tetap terender...")
@@ -191,7 +189,9 @@ def build_video(storyboard, output_video="fabel_shorts_ready.mp4"):
 
 
 def send_video_to_telegram(video_path, storyboard):
-    url = f"[https://api.telegram.org/bot](https://api.telegram.org/bot){BOT_TOKEN}/sendVideo"
+    proto = "https://"
+    tg_host = "api.telegram.org/bot"
+    url = f"{proto}{tg_host}{BOT_TOKEN}/sendVideo"
     caption = (
         f"🎬 DRAF VIDEO FABEL OTOMATIS SIAP!\n\n"
         f"📖 Judul: {storyboard['title']}\n"
@@ -200,12 +200,13 @@ def send_video_to_telegram(video_path, storyboard):
         f"{storyboard['telegram_caption']}"
     )
     with open(video_path, "rb") as vid:
-        requests.post(
+        res = requests.post(
             url,
             data={"chat_id": ALLOWED_CHAT_ID, "caption": caption[:1024]},
             files={"video": vid},
             timeout=120,
         )
+        res.raise_for_status()
 
 
 if __name__ == "__main__":
