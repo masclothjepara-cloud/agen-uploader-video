@@ -1,14 +1,15 @@
 import os
+import io
 import json
 import time
 import asyncio
-import urllib.parse
-import requests
 import edge_tts
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
 from google import genai
+from google.genai import types
 from moviepy import ImageClip, AudioFileClip, CompositeVideoClip, concatenate_videoclips
+import requests
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"].strip()
 ALLOWED_CHAT_ID = str(os.environ["TELEGRAM_CHAT_ID"]).strip()
@@ -16,6 +17,7 @@ GEMINI_KEY = os.environ["GEMINI_API_KEY"].strip()
 
 client = genai.Client(api_key=GEMINI_KEY)
 VOICE_NAME = "id-ID-GadisNeural"
+
 
 def generate_fabel_storyboard():
     prompt = """
@@ -31,19 +33,19 @@ def generate_fabel_storyboard():
         "scenes": [
             {
                 "narration": "Kalimat narasi adegan 1 (2 kalimat pendek, ceria).",
-                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi karakter & latar dalam bahasa Inggris], bright vibrant colors, children storybook art, vertical 9:16"
+                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi karakter & latar dalam bahasa Inggris], bright vibrant colors, children storybook art"
             },
             {
                 "narration": "Kalimat narasi adegan 2.",
-                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi adegan 2 dalam bahasa Inggris], bright vibrant colors, vertical 9:16"
+                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi adegan 2 dalam bahasa Inggris], bright vibrant colors"
             },
             {
                 "narration": "Kalimat narasi adegan 3.",
-                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi adegan 3 dalam bahasa Inggris], bright vibrant colors, vertical 9:16"
+                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi adegan 3 dalam bahasa Inggris], bright vibrant colors"
             },
             {
                 "narration": "Kalimat narasi adegan 4 beserta pesan moral penutup.",
-                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi akhir bahagia dalam bahasa Inggris], warm lighting, vertical 9:16"
+                "image_prompt": "3D Pixar style cute animal illustration, [deskripsi akhir bahagia dalam bahasa Inggris], warm lighting"
             }
         ]
     }
@@ -55,36 +57,57 @@ def generate_fabel_storyboard():
     raw = response.text.strip().replace("```json", "").replace("```", "").strip()
     return json.loads(raw)
 
+
 async def create_tts_audio(text, output_path):
     communicate = edge_tts.Communicate(text, VOICE_NAME, rate="+5%")
     await communicate.save(output_path)
 
-def download_scene_image(prompt, output_path, seed):
-    encoded_prompt = urllib.parse.quote(prompt)
-    proto = "https://"
-    domain = "image.pollinations.ai/prompt/"
-    base_url = proto + domain
-    urls = [
-        f"{base_url}{encoded_prompt}?width=720&height=1280&seed={seed}&nologo=true&model=turbo",
-        f"{base_url}{encoded_prompt}?width=720&height=1280&seed={seed}&nologo=true",
+
+def create_fallback_background(output_path, seed):
+    palettes = [
+        ((46, 125, 50), (165, 214, 167)),
+        ((2, 119, 189), (129, 212, 250)),
+        ((239, 108, 0), (255, 204, 128)),
+        ((106, 27, 154), (206, 147, 216)),
     ]
-    headers = {"User-Agent": "Mozilla/5.0"}
+    top_c, bot_c = palettes[seed % len(palettes)]
+    img = Image.new("RGB", (1080, 1920))
+    draw = ImageDraw.Draw(img)
+    for y in range(1920):
+        ratio = y / 1920
+        r = int(top_c[0] * (1 - ratio) + bot_c[0] * ratio)
+        g = int(top_c[1] * (1 - ratio) + bot_c[1] * ratio)
+        b = int(top_c[2] * (1 - ratio) + bot_c[2] * ratio)
+        draw.line([(0, y), (1080, y)], fill=(r, g, b))
+    img.save(output_path, "JPEG")
 
-    for attempt in range(4):
-        target_url = urls[attempt % len(urls)]
+
+def download_scene_image(prompt, output_path, seed):
+    for attempt in range(2):
         try:
-            print(f"Mengunduh gambar (percobaan {attempt + 1}/4)...")
-            res = requests.get(target_url, headers=headers, timeout=90)
-            if res.status_code == 200 and len(res.content) > 5000:
-                with open(output_path, "wb") as f:
-                    f.write(res.content)
+            print(f"Membuat ilustrasi 3D dengan Google Imagen 3 (percobaan {attempt + 1}/2)...")
+            result = client.models.generate_images(
+                model="imagen-3.0-generate-002",
+                prompt=prompt,
+                config=types.GenerateImagesConfig(
+                    number_of_images=1,
+                    output_mime_type="image/jpeg",
+                    aspect_ratio="9:16",
+                    person_generation="ALLOW_ALL",
+                ),
+            )
+            if result.generated_images:
+                img_bytes = result.generated_images[0].image.image_bytes
+                img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+                img.save(output_path, "JPEG")
                 return
-            print(f"Server sibuk (status {res.status_code}), mencoba lagi dalam 8 detik...")
         except Exception as e:
-            print(f"Koneksi tertunda ({e}), mencoba lagi dalam 8 detik...")
-        time.sleep(8)
+            print(f"Imagen 3 tertunda ({e}), menunggu 5 detik...")
+            time.sleep(5)
 
-    raise RuntimeError("Gagal mengunduh gambar setelah 4 kali percobaan karena server gambar penuh.")
+    print("Menggunakan latar warna gradien cadangan agar video tetap terender...")
+    create_fallback_background(output_path, seed)
+
 
 def create_subtitle_overlay(text, width=1080, height=1920):
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -118,10 +141,11 @@ def create_subtitle_overlay(text, width=1080, height=1920):
     draw.rounded_rectangle(
         [x - pad, y - pad, x + text_w + pad, y + text_h + pad],
         radius=20,
-        fill=(0, 0, 0, 165)
+        fill=(0, 0, 0, 165),
     )
     draw.multiline_text((x, y), wrapped_text, font=font, fill=(255, 235, 59, 255), align="center")
     return np.array(img)
+
 
 def build_video(storyboard, output_video="fabel_shorts_ready.mp4"):
     clips = []
@@ -156,7 +180,7 @@ def build_video(storyboard, output_video="fabel_shorts_ready.mp4"):
         codec="libx264",
         audio_codec="aac",
         preset="ultrafast",
-        threads=4
+        threads=4,
     )
 
     for f in temp_files:
@@ -164,6 +188,7 @@ def build_video(storyboard, output_video="fabel_shorts_ready.mp4"):
             os.remove(f)
 
     return output_video
+
 
 def send_video_to_telegram(video_path, storyboard):
     url = f"[https://api.telegram.org/bot](https://api.telegram.org/bot){BOT_TOKEN}/sendVideo"
@@ -179,8 +204,9 @@ def send_video_to_telegram(video_path, storyboard):
             url,
             data={"chat_id": ALLOWED_CHAT_ID, "caption": caption[:1024]},
             files={"video": vid},
-            timeout=120
+            timeout=120,
         )
+
 
 if __name__ == "__main__":
     print("1. Menyusun naskah & storyboard fabel...")
