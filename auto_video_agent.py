@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import asyncio
 import urllib.parse
 import requests
@@ -60,12 +61,28 @@ async def create_tts_audio(text, output_path):
 
 def download_scene_image(prompt, output_path, seed):
     encoded_prompt = urllib.parse.quote(prompt)
-    base_url = "https://image.pollinations.ai/prompt/"
-    url = f"{base_url}{encoded_prompt}?width=1080&height=1920&seed={seed}&nologo=true&model=flux"
-    res = requests.get(url, timeout=90)
-    res.raise_for_status()
-    with open(output_path, "wb") as f:
-        f.write(res.content)
+    base_url = "[https://image.pollinations.ai/prompt/](https://image.pollinations.ai/prompt/)"
+    urls = [
+        f"{base_url}{encoded_prompt}?width=720&height=1280&seed={seed}&nologo=true&model=turbo",
+        f"{base_url}{encoded_prompt}?width=720&height=1280&seed={seed}&nologo=true",
+    ]
+    headers = {"User-Agent": "Mozilla/5.0"}
+
+    for attempt in range(4):
+        target_url = urls[attempt % len(urls)]
+        try:
+            print(f"Mengunduh gambar (percobaan {attempt + 1}/4)...")
+            res = requests.get(target_url, headers=headers, timeout=90)
+            if res.status_code == 200 and len(res.content) > 5000:
+                with open(output_path, "wb") as f:
+                    f.write(res.content)
+                return
+            print(f"Server sibuk (status {res.status_code}), mencoba lagi dalam 8 detik...")
+        except Exception as e:
+            print(f"Koneksi tertunda ({e}), mencoba lagi dalam 8 detik...")
+        time.sleep(8)
+
+    raise RuntimeError("Gagal mengunduh gambar setelah 4 kali percobaan karena server gambar penuh.")
 
 def create_subtitle_overlay(text, width=1080, height=1920):
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -76,7 +93,6 @@ def create_subtitle_overlay(text, width=1080, height=1920):
     except Exception:
         font = ImageFont.load_default()
 
-    # Membungkus teks agar rapi maksimal ~26 karakter per baris
     words = text.split()
     lines, current_line = [], []
     for w in words:
@@ -94,9 +110,8 @@ def create_subtitle_overlay(text, width=1080, height=1920):
     text_h = bbox[3] - bbox[1]
 
     x = (width - text_w) / 2
-    y = height * 0.72  # Posisi aman di atas tombol UI YouTube Shorts
+    y = height * 0.72
 
-    # Kotak latar semi-transparan agar teks selalu jelas dibaca anak
     pad = 24
     draw.rounded_rectangle(
         [x - pad, y - pad, x + text_w + pad, y + text_h + pad],
@@ -122,11 +137,9 @@ def build_video(storyboard, output_video="fabel_shorts_ready.mp4"):
         audio_clip = AudioFileClip(audio_file)
         duration = audio_clip.duration + 0.3
 
-        # Gambar dasar dengan efek smooth zoom-in (Ken Burns)
         base_img = ImageClip(img_file).resized((1080, 1920)).with_duration(duration)
         zoomed_img = base_img.resized(lambda t: 1 + 0.04 * (t / duration)).with_position("center")
 
-        # Lapisan subtitle
         sub_array = create_subtitle_overlay(scene["narration"])
         sub_clip = ImageClip(sub_array).with_duration(duration)
 
