@@ -17,6 +17,10 @@ YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"].strip()
 client = genai.Client(api_key=GEMINI_KEY)
 OFFSET_FILE = "last_update_id.txt"
 
+PROTO = "https://"
+TG_HOST = "api.telegram.org"
+
+
 def get_last_offset():
     if os.path.exists(OFFSET_FILE):
         with open(OFFSET_FILE, "r") as f:
@@ -24,13 +28,16 @@ def get_last_offset():
             return int(val) if val.isdigit() else None
     return None
 
+
 def save_last_offset(offset):
     with open(OFFSET_FILE, "w") as f:
         f.write(str(offset))
 
+
 def send_telegram_msg(text):
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/sendMessage"
     requests.post(url, json={"chat_id": ALLOWED_CHAT_ID, "text": text})
+
 
 def generate_fabel_seo(topic_caption):
     prompt = f"""
@@ -52,13 +59,14 @@ def generate_fabel_seo(topic_caption):
     raw_text = response.text.strip().replace("```json", "").replace("```", "").strip()
     return json.loads(raw_text)
 
+
 def upload_to_youtube(video_path, seo_data):
     creds = Credentials(
         token=None,
         refresh_token=YT_REFRESH_TOKEN,
-        token_uri="[https://oauth2.googleapis.com/token](https://oauth2.googleapis.com/token)",
+        token_uri=f"{PROTO}[oauth2.googleapis.com/token](https://oauth2.googleapis.com/token)",
         client_id=YT_CLIENT_ID,
-        client_secret=YT_CLIENT_SECRET
+        client_secret=YT_CLIENT_SECRET,
     )
     youtube = build("youtube", "v3", credentials=creds)
 
@@ -67,19 +75,19 @@ def upload_to_youtube(video_path, seo_data):
             "title": seo_data["title"][:100],
             "description": seo_data["description"],
             "tags": seo_data["tags"],
-            "categoryId": "1"  # 1 = Film & Animation (cocok untuk animasi fabel)
+            "categoryId": "1",
         },
         "status": {
             "privacyStatus": "public",
-            "selfDeclaredMadeForKids": True  # Wajib True untuk konten fabel anak
-        }
+            "selfDeclaredMadeForKids": True,
+        },
     }
 
     media = MediaFileUpload(video_path, chunksize=-1, resumable=True, mimetype="video/mp4")
     request = youtube.videos().insert(
         part="snippet,status",
         body=body,
-        media_body=media
+        media_body=media,
     )
 
     response = None
@@ -88,9 +96,10 @@ def upload_to_youtube(video_path, seo_data):
 
     return response["id"]
 
+
 def process_telegram_queue():
     offset = get_last_offset()
-    url = f"[https://api.telegram.org/bot](https://api.telegram.org/bot){BOT_TOKEN}/getUpdates"
+    url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/getUpdates"
     params = {"timeout": 10}
     if offset:
         params["offset"] = offset + 1
@@ -121,9 +130,10 @@ def process_telegram_queue():
 
         try:
             print(f"Mengunduh video dari Telegram (Caption: {caption})...")
-            file_info = requests.get(f"[https://api.telegram.org/bot](https://api.telegram.org/bot){BOT_TOKEN}/getFile?file_id={file_id}").json()
+            file_info_url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/getFile?file_id={file_id}"
+            file_info = requests.get(file_info_url).json()
             file_path = file_info["result"]["file_path"]
-            video_url = f"[https://api.telegram.org/file/bot](https://api.telegram.org/file/bot){BOT_TOKEN}/{file_path}"
+            video_url = f"{PROTO}{TG_HOST}/file/bot{BOT_TOKEN}/{file_path}"
 
             local_filename = f"fabel_{update_id}.mp4"
             with open(local_filename, "wb") as f:
@@ -135,7 +145,7 @@ def process_telegram_queue():
             print(f"Mengunggah ke YouTube (Made for Kids): {seo_data['title']}...")
             video_id = upload_to_youtube(local_filename, seo_data)
 
-            yt_link = f"[https://youtube.com/shorts/](https://youtube.com/shorts/){video_id}"
+            yt_link = f"{PROTO}[youtube.com/shorts/](https://youtube.com/shorts/){video_id}"
             send_telegram_msg(
                 f"✅ DONGENG FABEL BERHASIL TAYANG!\n\n"
                 f"🎬 Judul: {seo_data['title']}\n"
@@ -151,6 +161,7 @@ def process_telegram_queue():
             raise e
         finally:
             save_last_offset(update_id)
+
 
 if __name__ == "__main__":
     process_telegram_queue()
