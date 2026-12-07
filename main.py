@@ -72,10 +72,11 @@ def generate_fabel_seo(topic_caption):
 
 
 def upload_to_youtube(video_path, seo_data):
+    oauth_host = "oauth2.googleapis.com"
     creds = Credentials(
         token=None,
         refresh_token=YT_REFRESH_TOKEN,
-        token_uri=f"{PROTO}[oauth2.googleapis.com/token](https://oauth2.googleapis.com/token)",
+        token_uri=PROTO + oauth_host + "/token",
         client_id=YT_CLIENT_ID,
         client_secret=YT_CLIENT_SECRET,
     )
