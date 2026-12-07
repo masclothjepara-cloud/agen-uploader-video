@@ -1,6 +1,9 @@
 import os
 import json
+import time
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -20,6 +23,11 @@ OFFSET_FILE = "last_update_id.txt"
 PROTO = "https://"
 TG_HOST = "api.telegram.org"
 
+# Sesi HTTP dengan auto-retry untuk mencegah ConnectionResetError
+http = requests.Session()
+retries = Retry(total=4, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
+http.mount("https://", HTTPAdapter(max_retries=retries))
+
 
 def get_last_offset():
     if os.path.exists(OFFSET_FILE):
@@ -35,8 +43,11 @@ def save_last_offset(offset):
 
 
 def send_telegram_msg(text):
-    url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": ALLOWED_CHAT_ID, "text": text})
+    try:
+        url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/sendMessage"
+        http.post(url, json={"chat_id": ALLOWED_CHAT_ID, "text": text}, timeout=20)
+    except Exception as e:
+        print(f"Gagal mengirim notifikasi Telegram: {e}")
 
 
 def generate_fabel_seo(topic_caption):
@@ -100,11 +111,11 @@ def upload_to_youtube(video_path, seo_data):
 def process_telegram_queue():
     offset = get_last_offset()
     url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/getUpdates"
-    params = {"timeout": 10}
+    params = {"timeout": 3}
     if offset:
         params["offset"] = offset + 1
 
-    res = requests.get(url, params=params).json()
+    res = http.get(url, params=params, timeout=20).json()
     updates = res.get("result", [])
 
     if not updates:
@@ -131,13 +142,13 @@ def process_telegram_queue():
         try:
             print(f"Mengunduh video dari Telegram (Caption: {caption})...")
             file_info_url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/getFile?file_id={file_id}"
-            file_info = requests.get(file_info_url).json()
+            file_info = http.get(file_info_url, timeout=20).json()
             file_path = file_info["result"]["file_path"]
             video_url = f"{PROTO}{TG_HOST}/file/bot{BOT_TOKEN}/{file_path}"
 
             local_filename = f"fabel_{update_id}.mp4"
             with open(local_filename, "wb") as f:
-                f.write(requests.get(video_url).content)
+                f.write(http.get(video_url, timeout=60).content)
 
             print("Menyusun metadata SEO Dongeng Fabel dengan Gemini AI...")
             seo_data = generate_fabel_seo(caption)
