@@ -1,6 +1,5 @@
 import os
 import json
-import time
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -23,7 +22,6 @@ OFFSET_FILE = "last_update_id.txt"
 PROTO = "https://"
 TG_HOST = "api.telegram.org"
 
-# Sesi HTTP dengan auto-retry untuk mencegah ConnectionResetError
 http = requests.Session()
 retries = Retry(total=4, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
 http.mount("https://", HTTPAdapter(max_retries=retries))
@@ -50,17 +48,17 @@ def send_telegram_msg(text):
         print(f"Gagal mengirim notifikasi Telegram: {e}")
 
 
-def generate_fabel_seo(topic_caption):
+def generate_science_seo(topic_caption):
     prompt = f"""
-    Kamu adalah pakar SEO YouTube Shorts spesialis konten Dongeng Fabel & Edukasi Anak Indonesia.
+    Kamu adalah pakar SEO YouTube Shorts spesialis konten Fakta Unik, Sains Populer, dan Pengetahuan Umum Indonesia.
     Berdasarkan topik/caption video berikut: "{topic_caption}"
 
-    Buatkan metadata YouTube Shorts yang ramah anak, menarik bagi orang tua, dan optimal untuk pencarian YouTube Indonesia.
+    Buatkan metadata YouTube Shorts yang memancing rasa penasaran tinggi, informatif, dan optimal untuk algoritma pencarian YouTube Indonesia.
     Balas HANYA dalam format JSON murni tanpa markdown (tanpa ```json):
     {{
-        "title": "Judul cerita fabel menarik maksimal 60 karakter + wajib akhiri dengan #Shorts",
-        "description": "Ringkasan cerita singkat 2-3 kalimat yang hangat, cantumkan Pesan Moral cerita secara jelas, lalu tutup dengan 5 hashtag relevan seperti #DongengAnak #CeritaFabel #DongengSebelumTidur #AnimasiAnak #Shorts",
-        "tags": ["dongeng anak", "cerita fabel", "dongeng anak indonesia", "cerita hewan", "pesan moral", "animasi anak", "dongeng sebelum tidur", "shorts"]
+        "title": "Judul fakta unik yang bikin penasaran maksimal 60 karakter + wajib akhiri dengan #Shorts",
+        "description": "Penjelasan singkat fakta menarik 2-3 kalimat yang padat informasi, ajakan komentar ringan, lalu tutup dengan 5 hashtag relevan seperti #FaktaUnik #SainsPopuler #TahukahKamu #Edukasi #Shorts",
+        "tags": ["fakta unik", "sains populer", "tahukah kamu", "fakta menarik", "pengetahuan umum", "sains indonesia", "edukasi", "shorts"]
     }}
     """
     response = client.models.generate_content(
@@ -87,11 +85,11 @@ def upload_to_youtube(video_path, seo_data):
             "title": seo_data["title"][:100],
             "description": seo_data["description"],
             "tags": seo_data["tags"],
-            "categoryId": "1",
+            "categoryId": "27",  # 27 = Education (Sains & Pengetahuan)
         },
         "status": {
             "privacyStatus": "public",
-            "selfDeclaredMadeForKids": True,
+            "selfDeclaredMadeForKids": False,  # Audiens umum (bukan video khusus anak)
         },
     }
 
@@ -137,7 +135,7 @@ def process_telegram_queue():
             save_last_offset(update_id)
             continue
 
-        caption = msg.get("caption", "Dongeng fabel hewan yang penuh pesan moral untuk anak Indonesia")
+        caption = msg.get("caption", "Fakta unik sains yang jarang diketahui banyak orang")
         file_id = video["file_id"]
 
         try:
@@ -147,21 +145,22 @@ def process_telegram_queue():
             file_path = file_info["result"]["file_path"]
             video_url = f"{PROTO}{TG_HOST}/file/bot{BOT_TOKEN}/{file_path}"
 
-            local_filename = f"fabel_{update_id}.mp4"
+            local_filename = f"fakta_sains_{update_id}.mp4"
             with open(local_filename, "wb") as f:
                 f.write(http.get(video_url, timeout=60).content)
 
-            print("Menyusun metadata SEO Dongeng Fabel dengan Gemini AI...")
-            seo_data = generate_fabel_seo(caption)
+            print("Menyusun metadata SEO Fakta Unik & Sains dengan Gemini AI...")
+            seo_data = generate_science_seo(caption)
 
-            print(f"Mengunggah ke YouTube (Made for Kids): {seo_data['title']}...")
+            print(f"Mengunggah ke YouTube: {seo_data['title']}...")
             video_id = upload_to_youtube(local_filename, seo_data)
 
-            yt_link = f"{PROTO}[youtube.com/shorts/](https://youtube.com/shorts/){video_id}"
+            yt_host = "[youtube.com/shorts/](https://youtube.com/shorts/)"
+            yt_link = PROTO + yt_host + video_id
             send_telegram_msg(
-                f"✅ DONGENG FABEL BERHASIL TAYANG!\n\n"
+                f"✅ VIDEO FAKTA & SAINS BERHASIL TAYANG!\n\n"
                 f"🎬 Judul: {seo_data['title']}\n"
-                f"👶 Setelan: Made for Kids (Aktif)\n"
+                f"📚 Kategori: Education (Umum)\n"
                 f"🔗 Link: {yt_link}"
             )
 
@@ -169,7 +168,7 @@ def process_telegram_queue():
                 os.remove(local_filename)
 
         except Exception as e:
-            send_telegram_msg(f"❌ Gagal memproses video fabel:\n{str(e)}")
+            send_telegram_msg(f"❌ Gagal memproses video:\n{str(e)}")
             raise e
         finally:
             save_last_offset(update_id)
