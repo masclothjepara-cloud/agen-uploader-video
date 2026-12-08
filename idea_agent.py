@@ -12,36 +12,42 @@ YT_CLIENT_ID = os.environ["YT_CLIENT_ID"].strip()
 YT_CLIENT_SECRET = os.environ["YT_CLIENT_SECRET"].strip()
 YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"].strip()
 
+PROTO = "https://"
+TG_HOST = "api.telegram.org"
+
 # ==============================================================================
-# PENGATURAN KHUSUS CHANNEL FABEL & DONGENG ANAK INDONESIA
+# PENGATURAN KHUSUS CHANNEL FAKTA UNIK & SAINS POPULER
 # ==============================================================================
 NICHE_CHANNEL = (
-    "Cerita fabel hewan (seperti kancil, kura-kura, semut, gajah, kelinci, burung hantu, "
-    "atau hewan nusantara lainnya) dan dongeng anak Indonesia berdurasi 35-45 detik "
-    "dengan alur cerita seru, ramah anak, bebas kekerasan, dan memiliki pesan moral positif yang jelas."
+    "Fakta unik sains populer, fenomena alam semesta, rahasia tubuh manusia, sejarah penemuan, "
+    "dan fakta teknologi mengejutkan berdurasi 35-45 detik yang akurat secara ilmiah namun "
+    "dikemas dengan alur cerita memancing rasa penasaran."
 )
 GAYA_BAHASA = (
-    "Ceria, hangat, ekspresif seperti pendongeng anak (storyteller), kalimat pendek dan berirama "
-    "agar mudah dibacakan untuk voice-over serta mudah dipahami anak-anak Indonesia."
+    "Informatif, enerjik, memicu rasa ingin tahu (curiosity-driven), kalimat padat dan lugas "
+    "agar enak didengar saat dibacakan voice-over YouTube Shorts."
 )
-TARGET_AUDIENS = "Anak-anak usia 3-10 tahun dan orang tua di Indonesia yang mencari tontonan edukatif."
+TARGET_AUDIENS = "Penonton umum di Indonesia (remaja hingga dewasa) yang menyukai wawasan baru dan sains populer."
 # ==============================================================================
 
 client = genai.Client(api_key=GEMINI_KEY)
 
+
 def send_telegram_long(text):
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/sendMessage"
     for i in range(0, len(text), 4000):
-        chunk = text[i:i+4000]
+        chunk = text[i:i + 4000]
         requests.post(url, json={"chat_id": ALLOWED_CHAT_ID, "text": chunk})
 
+
 def get_recent_channel_videos():
+    oauth_host = "oauth2.googleapis.com"
     creds = Credentials(
         token=None,
         refresh_token=YT_REFRESH_TOKEN,
-        token_uri="https://oauth2.googleapis.com/token",
+        token_uri=PROTO + oauth_host + "/token",
         client_id=YT_CLIENT_ID,
-        client_secret=YT_CLIENT_SECRET
+        client_secret=YT_CLIENT_SECRET,
     )
     youtube = build("youtube", "v3", credentials=creds)
 
@@ -56,7 +62,7 @@ def get_recent_channel_videos():
     pl_res = youtube.playlistItems().list(
         part="contentDetails",
         playlistId=uploads_id,
-        maxResults=10
+        maxResults=10,
     ).execute()
 
     video_ids = [item["contentDetails"]["videoId"] for item in pl_res.get("items", [])]
@@ -65,7 +71,7 @@ def get_recent_channel_videos():
 
     vid_res = youtube.videos().list(
         part="snippet,statistics",
-        id=",".join(video_ids)
+        id=",".join(video_ids),
     ).execute()
 
     summary_lines = [f"Nama Channel: {channel_title}", "10 Video Terakhir & Performanya:"]
@@ -77,9 +83,10 @@ def get_recent_channel_videos():
 
     return "\n".join(summary_lines)
 
+
 def generate_daily_ideas(channel_context):
     prompt = f"""
-    Kamu adalah Creative Director & Penulis Naskah Dongeng Anak spesialis YouTube Shorts.
+    Kamu adalah Creative Director & Penulis Naskah Konten Sains Populer spesialis YouTube Shorts.
     Berikut riwayat channel YouTube klienmu:
     {channel_context}
 
@@ -89,26 +96,26 @@ def generate_daily_ideas(channel_context):
     - Target Audiens: {TARGET_AUDIENS}
 
     Tugasmu:
-    1. Analisis singkat (2 kalimat) karakter hewan atau tema cerita apa yang paling menarik untuk diangkat hari ini tanpa mengulang judul dari riwayat channel di atas.
-    2. Buatkan 3 IDE CERITA FABEL BARU beserta NASKAH VOICE-OVER SIAP REKAM (durasi 35-45 detik) dan PROMPT VISUAL 3D PIXAR-STYLE (bahasa Inggris) per adegan agar mudah dibuat gambar/animasinya.
+    1. Analisis singkat (2 kalimat) topik sains atau fenomena unik apa yang sedang menarik dan berpotensi viral hari ini tanpa mengulang judul dari riwayat channel di atas.
+    2. Buatkan 3 IDE TOPIK FAKTA SAINS BARU beserta NASKAH VOICE-OVER SIAP REKAM (durasi 35-45 detik) dan PROMPT VISUAL SINEMATIK (bahasa Inggris) per adegan agar mudah dibuat gambar/videonya.
 
     Gunakan format teks bersih tanpa tanda ** atau ### agar rapi dibaca di Telegram:
 
-    📊 ANALISIS CERITA HARI INI:
+    📊 ANALISIS TOPIK SAINS HARI INI:
     [Tulis analisis 2 kalimat]
 
     ━━━━━━━━━━━━━━━━━━━━
-    🐾 CERITA 1: [Judul Fabel Menarik]
-    ✨ Pesan Moral: [1 kalimat nilai kebaikan yang diajarkan]
-    🎣 Hook Pembuka (0-3 detik): "[Kalimat pembuka seru yang memancing rasa penasaran anak]"
-    🎙️ Naskah Voice-Over Lengkap: "[Tulis naskah dongeng utuh dari awal, konflik kecil, penyelesaian, sampai pesan moral]"
-    🎨 Prompt Visual Animasi (3 Adegan):
-    - Adegan 1 (Awal): [Prompt gambar bahasa Inggris gaya 3D Pixar cute animal illustration, vertical 9:16]
-    - Adegan 2 (Konflik): [Prompt gambar bahasa Inggris gaya 3D Pixar cute animal illustration, vertical 9:16]
-    - Adegan 3 (Akhir Bahagia): [Prompt gambar bahasa Inggris gaya 3D Pixar cute animal illustration, vertical 9:16]
-    📝 Caption Telegram (untuk dikirim ke bot uploader): [Judul singkat cerita fabel + pesan moral]
+    🔬 TOPIK 1: [Judul Fakta Unik Menarik]
+    💡 Inti Fakta Ilmiah: [1 kalimat penjelasan ilmiah utama]
+    🎣 Hook Pembuka (0-3 detik): "[Pertanyaan atau pernyataan mengejutkan yang menahan penonton scroll]"
+    🎙️ Naskah Voice-Over Lengkap: "[Tulis naskah lengkap dari hook, penjelasan ilmiah ringan, fakta tambahan, sampai kalimat penutup]"
+    🎨 Prompt Visual Sinematik (3 Adegan):
+    - Adegan 1 (Hook): [Prompt gambar bahasa Inggris gaya cinematic realistic / scientific visualization, vertical 9:16]
+    - Adegan 2 (Penjelasan): [Prompt gambar bahasa Inggris gaya cinematic macro / 3D scientific render, vertical 9:16]
+    - Adegan 3 (Kesimpulan): [Prompt gambar bahasa Inggris gaya cinematic atmospheric lighting, vertical 9:16]
+    📝 Caption Telegram (untuk dikirim ke bot uploader): [Judul singkat fakta unik + ringkasan 1 kalimat]
 
-    (Ulangi format yang sama persis untuk CERITA 2 dan CERITA 3)
+    (Ulangi format yang sama persis untuk TOPIK 2 dan TOPIK 3)
     """
     response = client.models.generate_content(
         model="gemini-3.5-flash-lite",
@@ -116,14 +123,15 @@ def generate_daily_ideas(channel_context):
     )
     return response.text.strip()
 
+
 if __name__ == "__main__":
     print("Mengambil data performa video terbaru dari YouTube...")
     context = get_recent_channel_videos()
     print(context)
 
-    print("Meracik 3 cerita fabel anak & prompt animasi dengan Gemini AI...")
+    print("Meracik 3 ide fakta unik & sains populer dengan Gemini AI...")
     ideas_report = generate_daily_ideas(context)
 
-    header = "🌅 BRIEFING DONGENG FABEL & SKRIP HARI INI\n\n"
+    header = "🔬 BRIEFING FAKTA UNIK & SAINS POPULER HARI INI\n\n"
     send_telegram_long(header + ideas_report)
-    print("Selesai! 3 ide cerita fabel telah dikirim ke Telegram.")
+    print("Selesai! 3 ide fakta sains telah dikirim ke Telegram.")
