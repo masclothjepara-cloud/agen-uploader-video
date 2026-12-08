@@ -7,45 +7,45 @@ import edge_tts
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
 from google import genai
-from google.genai import types
 from moviepy import ImageClip, AudioFileClip, CompositeVideoClip, concatenate_videoclips
 import requests
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"].strip()
 ALLOWED_CHAT_ID = str(os.environ["TELEGRAM_CHAT_ID"]).strip()
 GEMINI_KEY = os.environ["GEMINI_API_KEY"].strip()
+HF_TOKEN = os.environ.get("HF_TOKEN", "").strip()
 
 client = genai.Client(api_key=GEMINI_KEY)
-VOICE_NAME = "id-ID-GadisNeural"
+VOICE_NAME = "id-ID-ArdiNeural"  # Suara narator pria informatif untuk fakta & sains
 
 
-def generate_fabel_storyboard():
+def generate_science_storyboard():
     prompt = """
-    Kamu adalah Sutradara & Penulis Naskah Dongeng Fabel Anak Indonesia untuk YouTube Shorts (durasi 35-45 detik).
-    Buatkan 1 cerita fabel hewan yang seru, lucu, ramah anak, dan memiliki pesan moral positif.
-    Pecah cerita menjadi tepat 4 adegan (Hook, Awal Cerita, Konflik, Akhir & Pesan Moral).
+    Kamu adalah Kreator Konten Fakta Unik & Sains Populer untuk YouTube Shorts Indonesia (durasi 35-45 detik).
+    Buatkan 1 topik fakta unik sains, alam semesta, tubuh manusia, sejarah sains, atau teknologi yang mengejutkan namun akurat secara ilmiah.
+    Pecah skrip menjadi tepat 4 adegan (1: Hook Pertanyaan Mengejutkan, 2: Penjelasan Ilmiah Utama, 3: Fakta Tambahan Tak Terduga, 4: Kesimpulan Singkat).
 
     Balas HANYA dalam format JSON murni tanpa markdown (tanpa ```json):
     {
-        "title": "Judul Cerita Fabel Singkat",
-        "moral": "Pesan moral 1 kalimat",
-        "telegram_caption": "Judul cerita fabel + ringkasan 1 kalimat untuk caption YouTube",
+        "title": "Judul Fakta Unik Singkat",
+        "fact_summary": "Inti fakta ilmiah dalam 1 kalimat",
+        "telegram_caption": "Judul fakta unik + ringkasan 1 kalimat untuk caption YouTube",
         "scenes": [
             {
-                "narration": "Kalimat narasi adegan 1 (2 kalimat pendek, ceria).",
-                "image_prompt": "Vertical 9:16 3D Pixar style cute animal illustration, [deskripsi karakter & latar dalam bahasa Inggris], bright vibrant colors, children storybook art"
+                "narration": "Kalimat hook pembuka yang langsung memancing rasa penasaran penonton (maksimal 2 kalimat).",
+                "image_prompt": "Cinematic realistic photography, dramatic lighting, [deskripsi visual adegan 1 dalam bahasa Inggris], ultra detailed, 8k, vertical 9:16"
             },
             {
-                "narration": "Kalimat narasi adegan 2.",
-                "image_prompt": "Vertical 9:16 3D Pixar style cute animal illustration, [deskripsi adegan 2 dalam bahasa Inggris], bright vibrant colors"
+                "narration": "Penjelasan ilmiah dengan bahasa sederhana yang mudah dipahami semua umur.",
+                "image_prompt": "Cinematic scientific visualization, [deskripsi visual adegan 2 dalam bahasa Inggris], vivid colors, ultra detailed, vertical 9:16"
             },
             {
-                "narration": "Kalimat narasi adegan 3.",
-                "image_prompt": "Vertical 9:16 3D Pixar style cute animal illustration, [deskripsi adegan 3 dalam bahasa Inggris], bright vibrant colors"
+                "narration": "Fakta lanjutan atau perbandingan menarik yang membuat penonton takjub.",
+                "image_prompt": "Cinematic macro photography, [deskripsi visual adegan 3 dalam bahasa Inggris], dramatic studio lighting, vertical 9:16"
             },
             {
-                "narration": "Kalimat narasi adegan 4 beserta pesan moral penutup.",
-                "image_prompt": "Vertical 9:16 3D Pixar style cute animal illustration, [deskripsi akhir bahagia dalam bahasa Inggris], warm lighting"
+                "narration": "Kalimat penutup yang berkesan dan mengajak penonton berkomentar.",
+                "image_prompt": "Cinematic wide shot, [deskripsi visual penutup dalam bahasa Inggris], atmospheric lighting, vertical 9:16"
             }
         ]
     }
@@ -59,16 +59,16 @@ def generate_fabel_storyboard():
 
 
 async def create_tts_audio(text, output_path):
-    communicate = edge_tts.Communicate(text, VOICE_NAME, rate="+5%")
+    communicate = edge_tts.Communicate(text, VOICE_NAME, rate="+6%")
     await communicate.save(output_path)
 
 
 def create_fallback_background(output_path, seed):
     palettes = [
-        ((46, 125, 50), (165, 214, 167)),
-        ((2, 119, 189), (129, 212, 250)),
-        ((239, 108, 0), (255, 204, 128)),
-        ((106, 27, 154), (206, 147, 216)),
+        ((15, 32, 39), (44, 83, 100)),
+        ((20, 30, 48), (36, 59, 85)),
+        ((44, 62, 80), (76, 161, 175)),
+        ((35, 37, 38), (65, 67, 69)),
     ]
     top_c, bot_c = palettes[seed % len(palettes)]
     img = Image.new("RGB", (1080, 1920))
@@ -83,27 +83,33 @@ def create_fallback_background(output_path, seed):
 
 
 def download_scene_image(prompt, output_path, seed):
-    for attempt in range(2):
-        try:
-            print(f"Membuat ilustrasi 3D dengan Gemini Flash Image (percobaan {attempt + 1}/2)...")
-            response = client.models.generate_content(
-                model="gemini-2.5-flash-image",
-                contents=[f"{prompt}, vertical portrait 9:16 aspect ratio, no text"],
-                config=types.GenerateContentConfig(
-                    response_modalities=["IMAGE"],
-                    image_config=types.ImageConfig(aspect_ratio="9:16"),
-                ),
-            )
-            for part in response.candidates[0].content.parts:
-                if part.inline_data and part.inline_data.data:
-                    img = Image.open(io.BytesIO(part.inline_data.data)).convert("RGB")
+    proto = "https://"
+    hf_host = "router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell"
+    api_url = proto + hf_host
+    headers = {"Authorization": f"Bearer {HF_TOKEN}"}
+
+    if HF_TOKEN:
+        for attempt in range(3):
+            try:
+                print(f"Membuat visual sains dengan FLUX.1-schnell (percobaan {attempt + 1}/3)...")
+                res = requests.post(
+                    api_url,
+                    headers=headers,
+                    json={"inputs": f"{prompt}, vertical 9:16 portrait, cinematic realistic, no text, no watermark"},
+                    timeout=90,
+                )
+                if res.status_code == 200 and len(res.content) > 5000:
+                    img = Image.open(io.BytesIO(res.content)).convert("RGB")
+                    img = img.resize((1080, 1920), Image.Resampling.LANCZOS)
                     img.save(output_path, "JPEG")
                     return
-        except Exception as e:
-            print(f"Pembuatan gambar tertunda ({e}), menunggu 5 detik...")
-            time.sleep(5)
+                print(f"Status Hugging Face {res.status_code}: {res.text[:120]}")
+            except Exception as e:
+                print(f"Pembuatan gambar tertunda ({e}), menunggu 8 detik...")
+            time.sleep(8)
+    else:
+        print("HF_TOKEN belum terpasang di GitHub Secrets, menggunakan latar gradien gelap...")
 
-    print("Menggunakan latar warna gradien cadangan agar video tetap terender...")
     create_fallback_background(output_path, seed)
 
 
@@ -112,7 +118,7 @@ def create_subtitle_overlay(text, width=1080, height=1920):
     draw = ImageDraw.Draw(img)
 
     try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 54)
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 52)
     except Exception:
         font = ImageFont.load_default()
 
@@ -139,13 +145,13 @@ def create_subtitle_overlay(text, width=1080, height=1920):
     draw.rounded_rectangle(
         [x - pad, y - pad, x + text_w + pad, y + text_h + pad],
         radius=20,
-        fill=(0, 0, 0, 165),
+        fill=(0, 0, 0, 175),
     )
-    draw.multiline_text((x, y), wrapped_text, font=font, fill=(255, 235, 59, 255), align="center")
+    draw.multiline_text((x, y), wrapped_text, font=font, fill=(255, 255, 255, 255), align="center")
     return np.array(img)
 
 
-def build_video(storyboard, output_video="fabel_shorts_ready.mp4"):
+def build_video(storyboard, output_video="fakta_sains_shorts.mp4"):
     clips = []
     temp_files = []
 
@@ -154,9 +160,9 @@ def build_video(storyboard, output_video="fabel_shorts_ready.mp4"):
         img_file = f"scene_{idx}.jpg"
         temp_files.extend([audio_file, img_file])
 
-        print(f"Membuat suara & gambar adegan {idx + 1}/4...")
+        print(f"Membuat suara & visual adegan {idx + 1}/4...")
         asyncio.run(create_tts_audio(scene["narration"], audio_file))
-        download_scene_image(scene["image_prompt"], img_file, seed=100 + idx)
+        download_scene_image(scene["image_prompt"], img_file, seed=200 + idx)
 
         audio_clip = AudioFileClip(audio_file)
         duration = audio_clip.duration + 0.3
@@ -190,13 +196,13 @@ def build_video(storyboard, output_video="fabel_shorts_ready.mp4"):
 
 def send_video_to_telegram(video_path, storyboard):
     proto = "https://"
-    tg_host = "api.telegram.org/bot"
-    url = f"{proto}{tg_host}{BOT_TOKEN}/sendVideo"
+    tg_host = "api.telegram.org"
+    url = f"{proto}{tg_host}/bot{BOT_TOKEN}/sendVideo"
     caption = (
-        f"🎬 DRAF VIDEO FABEL OTOMATIS SIAP!\n\n"
-        f"📖 Judul: {storyboard['title']}\n"
-        f"✨ Pesan Moral: {storyboard['moral']}\n\n"
-        f"👉 Jika video sudah oke, balas/kirim ulang video ini ke bot dengan caption:\n"
+        f"🔬 DRAF VIDEO FAKTA & SAINS SIAP!\n\n"
+        f"📌 Topik: {storyboard['title']}\n"
+        f"💡 Inti Fakta: {storyboard['fact_summary']}\n\n"
+        f"👉 Jika video sudah oke, kirim ulang video ini ke bot dengan caption:\n"
         f"{storyboard['telegram_caption']}"
     )
     with open(video_path, "rb") as vid:
@@ -210,10 +216,10 @@ def send_video_to_telegram(video_path, storyboard):
 
 
 if __name__ == "__main__":
-    print("1. Menyusun naskah & storyboard fabel...")
-    story = generate_fabel_storyboard()
+    print("1. Menyusun skrip & storyboard fakta sains...")
+    story = generate_science_storyboard()
 
-    print("2. Merender video animasi 3D + suara + subtitle...")
+    print("2. Merender video fakta sains + suara + subtitle...")
     video_file = build_video(story)
 
     print("3. Mengirim video hasil render ke Telegram...")
@@ -221,4 +227,4 @@ if __name__ == "__main__":
 
     if os.path.exists(video_file):
         os.remove(video_file)
-    print("Selesai! Video fabel berhasil dikirim ke Telegram.")
+    print("Selesai! Video fakta sains berhasil dikirim ke Telegram.")
