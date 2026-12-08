@@ -40,6 +40,12 @@ def save_last_offset(offset):
         f.write(str(offset))
 
 
+def ack_telegram_updates(last_update_id):
+    # Memberitahu server Telegram bahwa semua pesan sampai ID ini sudah selesai diproses
+    url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/getUpdates"
+    http.get(url, params={"offset": last_update_id + 1, "timeout": 1}, timeout=15)
+
+
 def send_telegram_msg(text):
     try:
         url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/sendMessage"
@@ -85,11 +91,11 @@ def upload_to_youtube(video_path, seo_data):
             "title": seo_data["title"][:100],
             "description": seo_data["description"],
             "tags": seo_data["tags"],
-            "categoryId": "27",  # 27 = Education (Sains & Pengetahuan)
+            "categoryId": "27",
         },
         "status": {
             "privacyStatus": "public",
-            "selfDeclaredMadeForKids": False,  # Audiens umum (bukan video khusus anak)
+            "selfDeclaredMadeForKids": False,
         },
     }
 
@@ -121,57 +127,65 @@ def process_telegram_queue():
         print("Tidak ada antrean video baru di Telegram.")
         return
 
-    for upd in updates:
-        update_id = upd["update_id"]
+    latest_update_id = updates[-1]["update_id"]
+
+    # Cari HANYA 1 video terbaru dari chat Anda, abaikan video-video lama yang menumpuk
+    target_update = None
+    for upd in reversed(updates):
         msg = upd.get("message", {})
         chat_id = str(msg.get("chat", {}).get("id", ""))
-
-        if chat_id != ALLOWED_CHAT_ID:
-            save_last_offset(update_id)
-            continue
-
         video = msg.get("video") or msg.get("document")
-        if not video:
-            save_last_offset(update_id)
-            continue
+        if chat_id == ALLOWED_CHAT_ID and video:
+            target_update = upd
+            break
 
-        caption = msg.get("caption", "Fakta unik sains yang jarang diketahui banyak orang")
-        file_id = video["file_id"]
+    if not target_update:
+        save_last_offset(latest_update_id)
+        ack_telegram_updates(latest_update_id)
+        print("Tidak ada file video baru dalam pesan masuk.")
+        return
 
-        try:
-            print(f"Mengunduh video dari Telegram (Caption: {caption})...")
-            file_info_url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/getFile?file_id={file_id}"
-            file_info = http.get(file_info_url, timeout=20).json()
-            file_path = file_info["result"]["file_path"]
-            video_url = f"{PROTO}{TG_HOST}/file/bot{BOT_TOKEN}/{file_path}"
+    msg = target_update["message"]
+    video = msg.get("video") or msg.get("document")
+    caption = msg.get("caption", "Fakta unik dan sejarah menarik yang jarang diketahui")
+    file_id = video["file_id"]
 
-            local_filename = f"fakta_sains_{update_id}.mp4"
-            with open(local_filename, "wb") as f:
-                f.write(http.get(video_url, timeout=60).content)
+    try:
+        print(f"Mengunduh video terbaru dari Telegram (Caption: {caption})...")
+        file_info_url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/getFile?file_id={file_id}"
+        file_info = http.get(file_info_url, timeout=20).json()
+        file_path = file_info["result"]["file_path"]
+        video_url = f"{PROTO}{TG_HOST}/file/bot{BOT_TOKEN}/{file_path}"
 
-            print("Menyusun metadata SEO Fakta Unik & Sains dengan Gemini AI...")
-            seo_data = generate_science_seo(caption)
+        local_filename = f"video_{latest_update_id}.mp4"
+        with open(local_filename, "wb") as f:
+            f.write(http.get(video_url, timeout=60).content)
 
-            print(f"Mengunggah ke YouTube: {seo_data['title']}...")
-            video_id = upload_to_youtube(local_filename, seo_data)
+        print("Menyusun metadata SEO dengan Gemini AI...")
+        seo_data = generate_science_seo(caption)
 
-            yt_host = "[youtube.com/shorts/](https://youtube.com/shorts/)"
-            yt_link = PROTO + yt_host + video_id
-            send_telegram_msg(
-                f"✅ VIDEO FAKTA & SAINS BERHASIL TAYANG!\n\n"
-                f"🎬 Judul: {seo_data['title']}\n"
-                f"📚 Kategori: Education (Umum)\n"
-                f"🔗 Link: {yt_link}"
-            )
+        print(f"Mengunggah ke YouTube: {seo_data['title']}...")
+        video_id = upload_to_youtube(local_filename, seo_data)
 
-            if os.path.exists(local_filename):
-                os.remove(local_filename)
+        yt_host = "[youtube.com/shorts/](https://youtube.com/shorts/)"
+        yt_link = PROTO + yt_host + video_id
+        send_telegram_msg(
+            f"✅ VIDEO BERHASIL TAYANG!\n\n"
+            f"🎬 Judul: {seo_data['title']}\n"
+            f"📚 Kategori: Education (Umum)\n"
+            f"🔗 Link: {yt_link}"
+        )
 
-        except Exception as e:
-            send_telegram_msg(f"❌ Gagal memproses video:\n{str(e)}")
-            raise e
-        finally:
-            save_last_offset(update_id)
+        if os.path.exists(local_filename):
+            os.remove(local_filename)
+
+    except Exception as e:
+        send_telegram_msg(f"❌ Gagal memproses video:\n{str(e)}")
+        raise e
+    finally:
+        # Tandai SEMUA antrean lama sampai pesan terbaru sebagai sudah selesai agar tidak diulang
+        save_last_offset(latest_update_id)
+        ack_telegram_updates(latest_update_id)
 
 
 if __name__ == "__main__":
