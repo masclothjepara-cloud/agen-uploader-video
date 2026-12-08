@@ -5,6 +5,9 @@ on:
     - cron: '0 5,12 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   run-agent:
     runs-on: ubuntu-latest
@@ -29,3 +32,12 @@ jobs:
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: python main.py
+
+      - name: Simpan Offset Pesan Telegram
+        if: always()
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add last_update_id.txt
+          git commit -m "Update last_update_id" || exit 0
+          git push
