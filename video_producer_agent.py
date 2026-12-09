@@ -24,6 +24,8 @@ FONT_DIR = "package/files"
 
 PROTO = "https://"
 TG_HOST = "api.telegram.org"
+EL_HOST = "api.elevenlabs.io"
+OAUTH_HOST = "oauth2.googleapis.com"
 
 client = genai.Client(api_key=GEMINI_KEY)
 
@@ -33,7 +35,7 @@ def get_recent_titles():
         creds = Credentials(
             token=None,
             refresh_token=YT_REFRESH_TOKEN,
-            token_uri="https://oauth2.googleapis.com/token",
+            token_uri=f"{PROTO}{OAUTH_HOST}/token",
             client_id=YT_CLIENT_ID,
             client_secret=YT_CLIENT_SECRET,
         )
@@ -87,7 +89,7 @@ Balas HANYA dalam format JSON murni tanpa markdown ```json:
 }}
 """
     response = client.models.generate_content(
-        model="gemini-3.5-flash",
+        model="gemini-2.5-flash",
         contents=prompt,
     )
     raw = response.text.strip()
@@ -97,7 +99,7 @@ Balas HANYA dalam format JSON murni tanpa markdown ```json:
 
 
 def synthesize_elevenlabs_v3(tagged_text, out_mp3):
-    url = f"[https://api.elevenlabs.io/v1/text-to-speech/](https://api.elevenlabs.io/v1/text-to-speech/){ELEVEN_VOICE_ID}"
+    url = f"{PROTO}{EL_HOST}/v1/text-to-speech/{ELEVEN_VOICE_ID}"
     headers = {
         "xi-api-key": ELEVEN_API_KEY,
         "Content-Type": "application/json",
@@ -159,19 +161,16 @@ def run_production():
             check=True,
         )
 
-        # Cek error adegan terlebih dahulu via snap.js
         subprocess.run(
             ["node", f"{SKILL_DIR}/scripts/snap.js", "output.html", "preview.jpg", "scenes"],
             check=True,
         )
 
-        # Render video MP4 final 1080x1920 30fps
         subprocess.run(
             ["node", f"{SKILL_DIR}/scripts/render_mp4.js", "output.html", "final_short.mp4", FONT_DIR],
             check=True,
         )
 
-        # Kirim ke Telegram agar masuk antrean jadwal upload main.py (06.00 / 12.00 / 18.00 WIB)
         send_video_to_telegram("final_short.mp4", f"{title} — {caption}")
 
         update_agent_status(
