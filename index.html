@@ -3,20 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kantor Virtual 3D — Agen YouTube Fakta & Sains</title>
+  <title>Kantor Virtual 3D — Studio Fakta Unik & Sains Populer</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
-    body { background: #0b0f19; color: #f8fafc; overflow: hidden; }
+    body { background: #070b14; color: #f8fafc; overflow: hidden; }
     #canvas-container { width: 100vw; height: 100vh; display: block; }
 
     /* HUD Atas */
     .hud-top {
       position: fixed; top: 16px; left: 16px; right: 16px;
       display: flex; justify-content: space-between; align-items: center;
-      pointer-events: none; z-index: 10;
+      pointer-events: none; z-index: 10; gap: 12px; flex-wrap: wrap;
     }
     .brand-box {
-      background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(10px);
+      background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(10px);
       border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 14px;
       padding: 12px 18px; pointer-events: auto;
     }
@@ -24,10 +24,10 @@
     .brand-box p { font-size: 12px; color: #94a3b8; margin-top: 3px; }
 
     .controls-box {
-      display: flex; gap: 8px; pointer-events: auto;
+      display: flex; gap: 8px; pointer-events: auto; flex-wrap: wrap;
     }
     button {
-      background: rgba(30, 41, 59, 0.9); color: #e2e8f0;
+      background: rgba(30, 41, 59, 0.92); color: #e2e8f0;
       border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 10px;
       padding: 9px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
       transition: all 0.2s;
@@ -42,7 +42,7 @@
       gap: 12px; z-index: 10;
     }
     .agent-card {
-      background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(10px);
+      background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(10px);
       border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 14px;
       padding: 12px 16px; transition: transform 0.2s, border-color 0.2s;
     }
@@ -62,10 +62,10 @@
     /* Label 3D Melayang */
     .floating-label {
       position: fixed; transform: translate(-50%, -100%);
-      background: rgba(15, 23, 42, 0.9); border: 1px solid #38bdf8;
+      background: rgba(15, 23, 42, 0.92); border: 1px solid #38bdf8;
       color: #f8fafc; padding: 5px 10px; border-radius: 8px;
       font-size: 11px; font-weight: 600; pointer-events: none;
-      white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+      white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.45);
     }
 
     @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
@@ -76,7 +76,7 @@
 
   <div class="hud-top">
     <div class="brand-box">
-      <h1>🏢 KANTOR VIRTUAL 3D — STUDIO FAKTA & SAINS</h1>
+      <h1>🔭 LABORATORIUM & KANTOR 3D — FAKTA UNIK & SAINS</h1>
       <p>Pantauan Real-Time 3 Agen AI (Klik & geser layar untuk memutar kamera 3D)</p>
     </div>
     <div class="controls-box">
@@ -134,11 +134,11 @@
 
     // 1. Setup Scene, Kamera & Renderer
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b0f19);
-    scene.fog = new THREE.FogExp2(0x0b0f19, 0.032);
+    scene.background = new THREE.Color(0x070b14);
+    scene.fog = new THREE.FogExp2(0x070b14, 0.026);
 
     const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
-    camera.position.set(0, 7.5, 11.5);
+    camera.position.set(0, 7.8, 12.5);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -148,52 +148,281 @@
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.maxPolarAngle = Math.PI / 2.15;
+    controls.maxPolarAngle = Math.PI / 2.12;
     controls.minDistance = 5;
-    controls.maxDistance = 20;
+    controls.maxDistance = 22;
 
-    // 2. Pencahayaan Studio
-    const ambientLight = new THREE.AmbientLight(0x94a3b8, 1.1);
+    // 2. Pencahayaan Studio & Lampu Aksen Sains
+    const ambientLight = new THREE.AmbientLight(0x94a3b8, 1.15);
     scene.add(ambientLight);
 
     const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
-    dirLight.position.set(6, 12, 8);
+    dirLight.position.set(6, 13, 8);
     dirLight.castShadow = true;
     scene.add(dirLight);
 
-    // 3. Lantai Kantor & Grid Neon
-    const floorGeo = new THREE.BoxGeometry(16, 0.3, 10);
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
+    const cyanGlow = new THREE.PointLight(0x38bdf8, 1.8, 12);
+    cyanGlow.position.set(-5.5, 3.2, -3.5);
+    scene.add(cyanGlow);
+
+    const amberGlow = new THREE.PointLight(0xf59e0b, 1.5, 12);
+    amberGlow.position.set(5.5, 3.2, -3.5);
+    scene.add(amberGlow);
+
+    // 3. Lantai Kantor, Grid Neon & Partikel Bintang
+    const floor = new THREE.Mesh(
+      new THREE.BoxGeometry(18, 0.3, 11.5),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 })
+    );
     floor.position.y = -0.15;
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const gridHelper = new THREE.GridHelper(16, 16, 0x38bdf8, 0x334155);
+    const gridHelper = new THREE.GridHelper(18, 18, 0x38bdf8, 0x334155);
     gridHelper.position.y = 0.01;
     scene.add(gridHelper);
 
-    // Dinding Belakang & Layar Utama YouTube Studio
-    const wallGeo = new THREE.BoxGeometry(16, 4.2, 0.25);
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
-    const backWall = new THREE.Mesh(wallGeo, wallMat);
-    backWall.position.set(0, 2.1, -4.9);
+    // Partikel Debu Bintang di Udara
+    const starGeo = new THREE.BufferGeometry();
+    const starCount = 160;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount * 3; i += 3) {
+      starPos[i] = (Math.random() - 0.5) * 24;
+      starPos[i + 1] = Math.random() * 9 + 0.5;
+      starPos[i + 2] = (Math.random() - 0.5) * 18;
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const starParticles = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.07, transparent: true, opacity: 0.75 })
+    );
+    scene.add(starParticles);
+
+    // 4. Dinding Belakang & Layar Utama Dinamis (Canvas Texture)
+    const backWall = new THREE.Mesh(
+      new THREE.BoxGeometry(18, 4.6, 0.25),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a })
+    );
+    backWall.position.set(0, 2.3, -5.6);
     scene.add(backWall);
 
-    const boardGeo = new THREE.BoxGeometry(6.5, 1.8, 0.1);
-    const boardMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.6 });
-    const mainScreen = new THREE.Mesh(boardGeo, boardMat);
-    mainScreen.position.set(0, 2.4, -4.72);
+    // Frame Layar Utama
+    const screenFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(7.2, 2.1, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.3 })
+    );
+    screenFrame.position.set(0, 2.55, -5.42);
+    scene.add(screenFrame);
+
+    // Kanvas Teks Dinamis untuk Layar Utama
+    const boardCanvas = document.createElement('canvas');
+    boardCanvas.width = 1024;
+    boardCanvas.height = 300;
+    const boardCtx = boardCanvas.getContext('2d');
+    const boardTexture = new THREE.CanvasTexture(boardCanvas);
+
+    function drawWallScreen(headlineText, subText) {
+      const grad = boardCtx.createLinearGradient(0, 0, 1024, 300);
+      grad.addColorStop(0, '#0c4a6e');
+      grad.addColorStop(0.5, '#0369a1');
+      grad.addColorStop(1, '#1e1b4b');
+      boardCtx.fillStyle = grad;
+      boardCtx.fillRect(0, 0, 1024, 300);
+
+      boardCtx.strokeStyle = '#38bdf8';
+      boardCtx.lineWidth = 6;
+      boardCtx.strokeRect(8, 8, 1008, 284);
+
+      boardCtx.fillStyle = '#facc15';
+      boardCtx.font = 'bold 34px Segoe UI, sans-serif';
+      boardCtx.textAlign = 'center';
+      boardCtx.fillText('FAKTA UNIK & SAINS POPULER — STUDIO MONITOR', 512, 72);
+
+      boardCtx.fillStyle = '#ffffff';
+      boardCtx.font = 'bold 30px Segoe UI, sans-serif';
+      const clipped = headlineText.length > 56 ? headlineText.slice(0, 53) + '...' : headlineText;
+      boardCtx.fillText(clipped, 512, 155);
+
+      boardCtx.fillStyle = '#bae6fd';
+      boardCtx.font = '24px Segoe UI, sans-serif';
+      boardCtx.fillText(subText, 512, 225);
+
+      boardTexture.needsUpdate = true;
+    }
+
+    drawWallScreen('JADWAL TAYANG: 06.00 | 12.00 | 18.00 WIB', 'Menunggu sinkronisasi status terbaru dari GitHub...');
+
+    const mainScreen = new THREE.Mesh(
+      new THREE.BoxGeometry(6.95, 1.88, 0.14),
+      new THREE.MeshBasicMaterial({ map: boardTexture })
+    );
+    mainScreen.position.set(0, 2.55, -5.4);
     scene.add(mainScreen);
 
-    // 4. Fungsi Pembuat Stasiun Kerja 3D (Meja + Monitor + Karakter Agen)
+    // 5. DEKORASI SAINS 3D
+
+    // A. Rak Buku Ensiklopedia Sains (Kiri Belakang)
+    const shelfGroup = new THREE.Group();
+    shelfGroup.position.set(-6.8, 0, -4.7);
+
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.7 });
+    const leftSide = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.6, 0.7), woodMat);
+    leftSide.position.set(-1.1, 1.8, 0);
+    const rightSide = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.6, 0.7), woodMat);
+    rightSide.position.set(1.1, 1.8, 0);
+    shelfGroup.add(leftSide, rightSide);
+
+    const bookColors = [0x38bdf8, 0xf59e0b, 0x10b981, 0xf43f5e, 0xa855f7, 0xeab308, 0x06b6d4];
+    for (let level = 0; level < 4; level++) {
+      const yLevel = 0.4 + level * 0.95;
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.68), woodMat);
+      plank.position.set(0, yLevel, 0);
+      shelfGroup.add(plank);
+
+      if (level < 3) {
+        for (let b = 0; b < 9; b++) {
+          const bookH = 0.52 + (b % 3) * 0.08;
+          const book = new THREE.Mesh(
+            new THREE.BoxGeometry(0.16, bookH, 0.46),
+            new THREE.MeshStandardMaterial({ color: bookColors[(b + level) % bookColors.length], roughness: 0.5 })
+          );
+          book.position.set(-0.82 + b * 0.2, yLevel + 0.05 + bookH / 2, 0.05);
+          shelfGroup.add(book);
+        }
+      }
+    }
+    scene.add(shelfGroup);
+
+    // B. Bola Dunia (Globe) Berputar & Cincin Orbit (Kiri Depan)
+    const globeStandGroup = new THREE.Group();
+    globeStandGroup.position.set(-7.2, 0, 1.6);
+
+    const pedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 0.78, 1.15, 24),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.4, roughness: 0.3 })
+    );
+    pedestal.position.y = 0.575;
+    pedestal.castShadow = true;
+    globeStandGroup.add(pedestal);
+
+    const pedRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.68, 0.03, 12, 32),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 0.8 })
+    );
+    pedRing.rotation.x = Math.PI / 2;
+    pedRing.position.y = 1.15;
+    globeStandGroup.add(pedRing);
+
+    // Tekstur Prosedural Bola Dunia (Lautan Biru + Benua Hijau/Emas)
+    const globeCanvas = document.createElement('canvas');
+    globeCanvas.width = 512;
+    globeCanvas.height = 256;
+    const gCtx = globeCanvas.getContext('2d');
+    gCtx.fillStyle = '#0284c7';
+    gCtx.fillRect(0, 0, 512, 256);
+    gCtx.fillStyle = '#10b981';
+    const continents = [
+      [80, 60, 55, 35], [140, 130, 45, 55], [250, 55, 70, 40],
+      [270, 120, 42, 50], [360, 75, 65, 45], [405, 165, 38, 28]
+    ];
+    continents.forEach(([cx, cy, rx, ry]) => {
+      gCtx.beginPath();
+      gCtx.ellipse(cx, cy, rx, ry, 0.2, 0, Math.PI * 2);
+      gCtx.fill();
+    });
+    const globeTex = new THREE.CanvasTexture(globeCanvas);
+
+    const globeMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.62, 32, 32),
+      new THREE.MeshStandardMaterial({ map: globeTex, roughness: 0.35 })
+    );
+    globeMesh.position.y = 2.05;
+    globeMesh.rotation.z = 0.35;
+    globeStandGroup.add(globeMesh);
+
+    const orbitRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.88, 0.025, 12, 48),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.7 })
+    );
+    orbitRing.position.y = 2.05;
+    orbitRing.rotation.set(1.1, 0.3, 0);
+    globeStandGroup.add(orbitRing);
+
+    scene.add(globeStandGroup);
+
+    // C. Teleskop Astronomi Studio (Kanan Depan)
+    const telescopeGroup = new THREE.Group();
+    telescopeGroup.position.set(7.2, 0, 1.5);
+
+    const tripodMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.3 });
+    for (let i = 0; i < 3; i++) {
+      const angle = (i * Math.PI * 2) / 3;
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.75, 12), tripodMat);
+      leg.position.set(Math.sin(angle) * 0.42, 0.82, Math.cos(angle) * 0.42);
+      leg.rotation.z = -Math.sin(angle) * 0.35;
+      leg.rotation.x = Math.cos(angle) * 0.35;
+      telescopeGroup.add(leg);
+    }
+
+    const tubePivot = new THREE.Group();
+    tubePivot.position.set(0, 1.65, 0);
+    tubePivot.rotation.set(0.48, -0.65, 0);
+
+    const mainTube = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.16, 1.85, 24),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.3, roughness: 0.25 })
+    );
+    mainTube.rotation.x = Math.PI / 2;
+    tubePivot.add(mainTube);
+
+    const goldBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.23, 0.23, 0.16, 24),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.2 })
+    );
+    goldBand.rotation.x = Math.PI / 2;
+    goldBand.position.z = 0.75;
+    tubePivot.add(goldBand);
+
+    const frontLens = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.2, 0.2, 0.05, 24),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9 })
+    );
+    frontLens.rotation.x = Math.PI / 2;
+    frontLens.position.z = 0.92;
+    tubePivot.add(frontLens);
+
+    telescopeGroup.add(tubePivot);
+    scene.add(telescopeGroup);
+
+    // D. Patung Model Atom 3D Berputar (Kanan Belakang)
+    const atomGroup = new THREE.Group();
+    atomGroup.position.set(6.8, 2.1, -4.5);
+
+    const nucleus = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 24, 24),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.8 })
+    );
+    atomGroup.add(nucleus);
+
+    const atomRings = [];
+    for (let r = 0; r < 3; r++) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(1.05, 0.03, 12, 48),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.6 })
+      );
+      ring.rotation.set(Math.PI / 3, (r * Math.PI) / 3, 0);
+      atomGroup.add(ring);
+      atomRings.push(ring);
+    }
+    scene.add(atomGroup);
+
+    // 6. Stasiun Kerja 3D (Meja + Monitor + Karakter Agen)
     const agents3D = {};
 
     function createWorkstation(id, xPos, zPos, accentHex, labelElId) {
       const group = new THREE.Group();
       group.position.set(xPos, 0, zPos);
 
-      // Meja Kerja
       const deskTop = new THREE.Mesh(
         new THREE.BoxGeometry(3.2, 0.15, 1.6),
         new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4 })
@@ -202,7 +431,6 @@
       deskTop.castShadow = true;
       group.add(deskTop);
 
-      // Kaki Meja
       const legGeo = new THREE.BoxGeometry(0.14, 1.0, 1.4);
       const legMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
       const leftLeg = new THREE.Mesh(legGeo, legMat);
@@ -211,7 +439,6 @@
       rightLeg.position.set(1.4, 0.5, 0);
       group.add(leftLeg, rightLeg);
 
-      // Monitor Komputer
       const monitorFrame = new THREE.Mesh(
         new THREE.BoxGeometry(1.5, 0.9, 0.08),
         new THREE.MeshStandardMaterial({ color: 0x020617 })
@@ -228,11 +455,9 @@
       monitorScreen.position.set(0, 1.65, -0.34);
       group.add(monitorScreen);
 
-      // Karakter Agen AI (Robot Staf)
       const botGroup = new THREE.Group();
       botGroup.position.set(0, 0, 0.65);
 
-      // Badan
       const body = new THREE.Mesh(
         new THREE.CylinderGeometry(0.32, 0.38, 0.85, 16),
         new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.3 })
@@ -241,7 +466,6 @@
       body.castShadow = true;
       botGroup.add(body);
 
-      // Kepala
       const head = new THREE.Mesh(
         new THREE.BoxGeometry(0.62, 0.52, 0.55),
         new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 })
@@ -250,7 +474,6 @@
       head.castShadow = true;
       botGroup.add(head);
 
-      // Mata Visor
       const visor = new THREE.Mesh(
         new THREE.BoxGeometry(0.48, 0.16, 0.06),
         new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: accentHex, emissiveIntensity: 0.8 })
@@ -258,7 +481,6 @@
       visor.position.set(0, 1.62, -0.26);
       botGroup.add(visor);
 
-      // Tangan Kiri & Kanan (animasi mengetik)
       const armGeo = new THREE.BoxGeometry(0.14, 0.45, 0.14);
       const armMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0 });
       const leftArm = new THREE.Mesh(armGeo, armMat);
@@ -270,7 +492,6 @@
       rightArm.rotation.x = 0.8;
       botGroup.add(leftArm, rightArm);
 
-      // Lampu Status di Atas Kepala
       const beaconMat = new THREE.MeshStandardMaterial({
         color: 0x64748b,
         emissive: 0x64748b,
@@ -291,11 +512,11 @@
       };
     }
 
-    createWorkstation('idea', -4.8, -1.2, 0xf59e0b, 'label-idea');
+    createWorkstation('idea', -4.6, -1.2, 0xf59e0b, 'label-idea');
     createWorkstation('upload', 0, -1.2, 0x38bdf8, 'label-upload');
-    createWorkstation('analytics', 4.8, -1.2, 0x10b981, 'label-analytics');
+    createWorkstation('analytics', 4.6, -1.2, 0x10b981, 'label-analytics');
 
-    // 5. Sinkronisasi Status Data dari File agent_status.json
+    // 7. Sinkronisasi Status Data dari File agent_status.json
     let isSimulating = false;
 
     function applyAgentState(id, stateObj) {
@@ -347,8 +568,14 @@
         applyAgentState('idea', data.idea);
         applyAgentState('upload', data.upload);
         applyAgentState('analytics', data.analytics);
+
+        if (data.upload && data.upload.task) {
+          drawWallScreen(data.upload.task, `Status Uploader: ${data.upload.updated_at || '-'}`);
+        } else if (data.idea && data.idea.task) {
+          drawWallScreen(data.idea.task, `Update Idea Agent: ${data.idea.updated_at || '-'}`);
+        }
       } catch (e) {
-        console.log('Menunggu file agent_status.json pertama dari GitHub Actions...');
+        console.log('Menunggu pembaruan agent_status.json...');
       }
     };
 
@@ -361,6 +588,7 @@
         applyAgentState('idea', { status: 'working', short_label: 'Meracik Naskah Sains...', task: 'Menyusun 3 ide fakta unik & prompt visual dengan Gemini AI.', updated_at: 'Simulasi Live' });
         applyAgentState('upload', { status: 'working', short_label: 'Upload YouTube Shorts...', task: 'Mengunggah video Fakta Unik kategori Education ke YouTube.', updated_at: 'Simulasi Live' });
         applyAgentState('analytics', { status: 'success', short_label: 'Laporan Terkirim!', task: 'Analisis views & jam tayang 06.00/12.00/18.00 WIB selesai.', updated_at: 'Simulasi Live' });
+        drawWallScreen('SIMULASI AKTIF: SELURUH AGEN SEDANG BEKERJA', 'Mode Pratinjau Kantor Virtual 3D');
       } else {
         btn.classList.remove('active');
         btn.textContent = '▶️ Simulasi Semua Agen Bekerja';
@@ -371,7 +599,7 @@
       }
     };
 
-    // 6. Loop Animasi 3D & Posisi Label
+    // 8. Loop Animasi 3D & Dekorasi Sains
     const clock = new THREE.Clock();
     const tempVec = new THREE.Vector3();
 
@@ -379,27 +607,39 @@
       requestAnimationFrame(animate);
       const t = clock.getElapsedTime();
 
+      // Animasi Bola Dunia Berputar & Cincin Orbit
+      globeMesh.rotation.y = t * 0.45;
+      orbitRing.rotation.z = t * 0.6;
+
+      // Animasi Teleskop Menyapu Langit Secara Halus
+      tubePivot.rotation.y = -0.65 + Math.sin(t * 0.35) * 0.25;
+
+      // Animasi Model Atom 3D
+      atomGroup.rotation.y = t * 0.5;
+      atomRings.forEach((ring, idx) => {
+        ring.rotation.z = t * (0.8 + idx * 0.2);
+      });
+
+      // Animasi Partikel Bintang Melayang Pelan
+      starParticles.rotation.y = t * 0.03;
+
       Object.values(agents3D).forEach((a, idx) => {
         if (a.status === 'working') {
-          // Animasi mengetik cepat & kepala mengangguk
           a.leftArm.rotation.x = 0.8 + Math.sin(t * 16 + idx) * 0.28;
           a.rightArm.rotation.x = 0.8 + Math.cos(t * 16 + idx) * 0.28;
           a.head.rotation.y = Math.sin(t * 3 + idx) * 0.15;
           a.botGroup.position.y = Math.abs(Math.sin(t * 8)) * 0.06;
         } else if (a.status === 'success') {
-          // Animasi selebrasi ringan
           a.botGroup.position.y = Math.abs(Math.sin(t * 4 + idx)) * 0.12;
           a.leftArm.rotation.x = 0.4;
           a.rightArm.rotation.x = 0.4;
         } else {
-          // Animasi bernapas santai saat siaga
           a.botGroup.position.y = Math.sin(t * 2 + idx) * 0.02;
           a.head.rotation.y = Math.sin(t * 0.8 + idx) * 0.1;
           a.leftArm.rotation.x = 0.8;
           a.rightArm.rotation.x = 0.8;
         }
 
-        // Update koordinat label HTML di atas kepala karakter 3D
         tempVec.set(a.group.position.x, 2.45 + a.botGroup.position.y, a.group.position.z + 0.65);
         tempVec.project(camera);
         const x = (tempVec.x * 0.5 + 0.5) * window.innerWidth;
