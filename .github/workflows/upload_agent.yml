@@ -33,11 +33,11 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: python main.py
 
-      - name: Simpan Offset Pesan Telegram
+      - name: Simpan Offset & Status Kantor 3D
         if: always()
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add last_update_id.txt
-          git commit -m "Update last_update_id" || exit 0
+          git add last_update_id.txt agent_status.json
+          git commit -m "Update offset & status upload agent" || exit 0
           git push
