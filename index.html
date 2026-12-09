@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kantor Virtual 3D — Agen YouTube Fakta & Sains</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background: #0b0f19; color: #f8fafc; overflow: hidden; }
+    #canvas-container { width: 100vw; height: 100vh; display: block; }
+
+    /* HUD Atas */
+    .hud-top {
+      position: fixed; top: 16px; left: 16px; right: 16px;
+      display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none; z-index: 10;
+    }
+    .brand-box {
+      background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(10px);
+      border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 14px;
+      padding: 12px 18px; pointer-events: auto;
+    }
+    .brand-box h1 { font-size: 16px; color: #38bdf8; letter-spacing: 0.4px; }
+    .brand-box p { font-size: 12px; color: #94a3b8; margin-top: 3px; }
+
+    .controls-box {
+      display: flex; gap: 8px; pointer-events: auto;
+    }
+    button {
+      background: rgba(30, 41, 59, 0.9); color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.3); border-radius: 10px;
+      padding: 9px 14px; font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 0.2s;
+    }
+    button:hover { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    button.active { background: #10b981; border-color: #34d399; color: #052e16; }
+
+    /* Kartu Status Bawah */
+    .hud-bottom {
+      position: fixed; bottom: 16px; left: 16px; right: 16px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 12px; z-index: 10;
+    }
+    .agent-card {
+      background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 14px;
+      padding: 12px 16px; transition: transform 0.2s, border-color 0.2s;
+    }
+    .agent-card.working { border-color: #38bdf8; box-shadow: 0 0 18px rgba(56, 189, 248, 0.25); }
+    .agent-card.success { border-color: #10b981; }
+    .agent-header { display: flex; justify-content: space-between; align-items: center; }
+    .agent-title { font-size: 14px; font-weight: 700; }
+    .badge {
+      font-size: 11px; padding: 3px 9px; border-radius: 999px; font-weight: 700;
+    }
+    .badge.idle { background: #1e293b; color: #94a3b8; }
+    .badge.working { background: #0284c7; color: #e0f2fe; animation: pulse 1.2s infinite; }
+    .badge.success { background: #065f46; color: #6ee7b7; }
+    .agent-task { font-size: 12px; color: #cbd5e1; margin-top: 6px; line-height: 1.4; }
+    .agent-time { font-size: 11px; color: #64748b; margin-top: 4px; }
+
+    /* Label 3D Melayang */
+    .floating-label {
+      position: fixed; transform: translate(-50%, -100%);
+      background: rgba(15, 23, 42, 0.9); border: 1px solid #38bdf8;
+      color: #f8fafc; padding: 5px 10px; border-radius: 8px;
+      font-size: 11px; font-weight: 600; pointer-events: none;
+      white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="hud-top">
+    <div class="brand-box">
+      <h1>🏢 KANTOR VIRTUAL 3D — STUDIO FAKTA & SAINS</h1>
+      <p>Pantauan Real-Time 3 Agen AI (Klik & geser layar untuk memutar kamera 3D)</p>
+    </div>
+    <div class="controls-box">
+      <button id="btn-sim" onclick="toggleSimulation()">▶️ Simulasi Semua Agen Bekerja</button>
+      <button onclick="fetchAgentStatus()">🔄 Refresh Data GitHub</button>
+    </div>
+  </div>
+
+  <!-- Label melayang di atas kepala agen -->
+  <div id="label-idea" class="floating-label">💡 Idea Agent</div>
+  <div id="label-upload" class="floating-label">🚀 Upload Agent</div>
+  <div id="label-analytics" class="floating-label">📊 Analytics Agent</div>
+
+  <div class="hud-bottom">
+    <div class="agent-card" id="card-idea">
+      <div class="agent-header">
+        <span class="agent-title">1. Idea & Script Agent</span>
+        <span class="badge idle" id="badge-idea">SIAGA</span>
+      </div>
+      <div class="agent-task" id="task-idea">Menunggu jadwal riset topik Fakta Unik & Sains berikutnya.</div>
+      <div class="agent-time" id="time-idea">Update terakhir: -</div>
+    </div>
+
+    <div class="agent-card" id="card-upload">
+      <div class="agent-header">
+        <span class="agent-title">2. Auto Uploader Agent</span>
+        <span class="badge idle" id="badge-upload">SIAGA</span>
+      </div>
+      <div class="agent-task" id="task-upload">Jadwal otomatis: 06.00, 12.00, dan 18.00 WIB.</div>
+      <div class="agent-time" id="time-upload">Update terakhir: -</div>
+    </div>
+
+    <div class="agent-card" id="card-analytics">
+      <div class="agent-header">
+        <span class="agent-title">3. Analytics Strategist</span>
+        <span class="badge idle" id="badge-analytics">SIAGA</span>
+      </div>
+      <div class="agent-task" id="task-analytics">Evaluasi mingguan setiap hari Minggu pukul 20.00 WIB.</div>
+      <div class="agent-time" id="time-analytics">Update terakhir: -</div>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // 1. Setup Scene, Kamera & Renderer
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0f19);
+    scene.fog = new THREE.FogExp2(0x0b0f19, 0.032);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 7.5, 11.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.maxPolarAngle = Math.PI / 2.15;
+    controls.minDistance = 5;
+    controls.maxDistance = 20;
+
+    // 2. Pencahayaan Studio
+    const ambientLight = new THREE.AmbientLight(0x94a3b8, 1.1);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    dirLight.position.set(6, 12, 8);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    // 3. Lantai Kantor & Grid Neon
+    const floorGeo = new THREE.BoxGeometry(16, 0.3, 10);
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.position.y = -0.15;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const gridHelper = new THREE.GridHelper(16, 16, 0x38bdf8, 0x334155);
+    gridHelper.position.y = 0.01;
+    scene.add(gridHelper);
+
+    // Dinding Belakang & Layar Utama YouTube Studio
+    const wallGeo = new THREE.BoxGeometry(16, 4.2, 0.25);
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+    const backWall = new THREE.Mesh(wallGeo, wallMat);
+    backWall.position.set(0, 2.1, -4.9);
+    scene.add(backWall);
+
+    const boardGeo = new THREE.BoxGeometry(6.5, 1.8, 0.1);
+    const boardMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.6 });
+    const mainScreen = new THREE.Mesh(boardGeo, boardMat);
+    mainScreen.position.set(0, 2.4, -4.72);
+    scene.add(mainScreen);
+
+    // 4. Fungsi Pembuat Stasiun Kerja 3D (Meja + Monitor + Karakter Agen)
+    const agents3D = {};
+
+    function createWorkstation(id, xPos, zPos, accentHex, labelElId) {
+      const group = new THREE.Group();
+      group.position.set(xPos, 0, zPos);
+
+      // Meja Kerja
+      const deskTop = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 0.15, 1.6),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4 })
+      );
+      deskTop.position.y = 1.0;
+      deskTop.castShadow = true;
+      group.add(deskTop);
+
+      // Kaki Meja
+      const legGeo = new THREE.BoxGeometry(0.14, 1.0, 1.4);
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+      const leftLeg = new THREE.Mesh(legGeo, legMat);
+      leftLeg.position.set(-1.4, 0.5, 0);
+      const rightLeg = new THREE.Mesh(legGeo, legMat);
+      rightLeg.position.set(1.4, 0.5, 0);
+      group.add(leftLeg, rightLeg);
+
+      // Monitor Komputer
+      const monitorFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 0.9, 0.08),
+        new THREE.MeshStandardMaterial({ color: 0x020617 })
+      );
+      monitorFrame.position.set(0, 1.65, -0.35);
+      group.add(monitorFrame);
+
+      const screenMat = new THREE.MeshStandardMaterial({
+        color: accentHex,
+        emissive: accentHex,
+        emissiveIntensity: 0.25
+      });
+      const monitorScreen = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.78, 0.09), screenMat);
+      monitorScreen.position.set(0, 1.65, -0.34);
+      group.add(monitorScreen);
+
+      // Karakter Agen AI (Robot Staf)
+      const botGroup = new THREE.Group();
+      botGroup.position.set(0, 0, 0.65);
+
+      // Badan
+      const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.38, 0.85, 16),
+        new THREE.MeshStandardMaterial({ color: accentHex, roughness: 0.3 })
+      );
+      body.position.y = 0.85;
+      body.castShadow = true;
+      botGroup.add(body);
+
+      // Kepala
+      const head = new THREE.Mesh(
+        new THREE.BoxGeometry(0.62, 0.52, 0.55),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 })
+      );
+      head.position.y = 1.6;
+      head.castShadow = true;
+      botGroup.add(head);
+
+      // Mata Visor
+      const visor = new THREE.Mesh(
+        new THREE.BoxGeometry(0.48, 0.16, 0.06),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: accentHex, emissiveIntensity: 0.8 })
+      );
+      visor.position.set(0, 1.62, -0.26);
+      botGroup.add(visor);
+
+      // Tangan Kiri & Kanan (animasi mengetik)
+      const armGeo = new THREE.BoxGeometry(0.14, 0.45, 0.14);
+      const armMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0 });
+      const leftArm = new THREE.Mesh(armGeo, armMat);
+      leftArm.position.set(-0.42, 1.05, -0.2);
+      leftArm.rotation.x = 0.8;
+
+      const rightArm = new THREE.Mesh(armGeo, armMat);
+      rightArm.position.set(0.42, 1.05, -0.2);
+      rightArm.rotation.x = 0.8;
+      botGroup.add(leftArm, rightArm);
+
+      // Lampu Status di Atas Kepala
+      const beaconMat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        emissive: 0x64748b,
+        emissiveIntensity: 0.3
+      });
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 16), beaconMat);
+      beacon.position.y = 2.08;
+      botGroup.add(beacon);
+
+      group.add(botGroup);
+      scene.add(group);
+
+      agents3D[id] = {
+        group, botGroup, head, leftArm, rightArm,
+        screenMat, beaconMat, accentHex,
+        status: 'idle',
+        labelEl: document.getElementById(labelElId)
+      };
+    }
+
+    createWorkstation('idea', -4.8, -1.2, 0xf59e0b, 'label-idea');
+    createWorkstation('upload', 0, -1.2, 0x38bdf8, 'label-upload');
+    createWorkstation('analytics', 4.8, -1.2, 0x10b981, 'label-analytics');
+
+    // 5. Sinkronisasi Status Data dari File agent_status.json
+    let isSimulating = false;
+
+    function applyAgentState(id, stateObj) {
+      const a = agents3D[id];
+      if (!a || !stateObj) return;
+
+      a.status = stateObj.status || 'idle';
+      const card = document.getElementById(`card-${id}`);
+      const badge = document.getElementById(`badge-${id}`);
+      const task = document.getElementById(`task-${id}`);
+      const time = document.getElementById(`time-${id}`);
+
+      card.className = `agent-card ${a.status}`;
+      badge.className = `badge ${a.status}`;
+
+      if (a.status === 'working') {
+        badge.textContent = 'BEKERJA';
+        a.beaconMat.color.setHex(0x38bdf8);
+        a.beaconMat.emissive.setHex(0x38bdf8);
+        a.beaconMat.emissiveIntensity = 1.5;
+        a.screenMat.emissiveIntensity = 1.2;
+        a.labelEl.textContent = `⚡ ${stateObj.short_label || 'Sedang Memproses...'}`;
+      } else if (a.status === 'success') {
+        badge.textContent = 'SELESAI';
+        a.beaconMat.color.setHex(0x10b981);
+        a.beaconMat.emissive.setHex(0x10b981);
+        a.beaconMat.emissiveIntensity = 1.0;
+        a.screenMat.emissiveIntensity = 0.6;
+        a.labelEl.textContent = `✅ ${stateObj.short_label || 'Tugas Selesai'}`;
+      } else {
+        badge.textContent = 'SIAGA';
+        a.beaconMat.color.setHex(0x64748b);
+        a.beaconMat.emissive.setHex(0x64748b);
+        a.beaconMat.emissiveIntensity = 0.2;
+        a.screenMat.emissiveIntensity = 0.25;
+        a.labelEl.textContent = stateObj.short_label || id.toUpperCase();
+      }
+
+      if (stateObj.task) task.textContent = stateObj.task;
+      if (stateObj.updated_at) time.textContent = `Update terakhir: ${stateObj.updated_at}`;
+    }
+
+    window.fetchAgentStatus = async function () {
+      if (isSimulating) return;
+      try {
+        const res = await fetch(`./agent_status.json?t=${Date.now()}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        applyAgentState('idea', data.idea);
+        applyAgentState('upload', data.upload);
+        applyAgentState('analytics', data.analytics);
+      } catch (e) {
+        console.log('Menunggu file agent_status.json pertama dari GitHub Actions...');
+      }
+    };
+
+    window.toggleSimulation = function () {
+      isSimulating = !isSimulating;
+      const btn = document.getElementById('btn-sim');
+      if (isSimulating) {
+        btn.classList.add('active');
+        btn.textContent = '⏹️ Hentikan Simulasi';
+        applyAgentState('idea', { status: 'working', short_label: 'Meracik Naskah Sains...', task: 'Menyusun 3 ide fakta unik & prompt visual dengan Gemini AI.', updated_at: 'Simulasi Live' });
+        applyAgentState('upload', { status: 'working', short_label: 'Upload YouTube Shorts...', task: 'Mengunggah video Fakta Unik kategori Education ke YouTube.', updated_at: 'Simulasi Live' });
+        applyAgentState('analytics', { status: 'success', short_label: 'Laporan Terkirim!', task: 'Analisis views & jam tayang 06.00/12.00/18.00 WIB selesai.', updated_at: 'Simulasi Live' });
+      } else {
+        btn.classList.remove('active');
+        btn.textContent = '▶️ Simulasi Semua Agen Bekerja';
+        applyAgentState('idea', { status: 'idle', short_label: '💡 Idea Agent' });
+        applyAgentState('upload', { status: 'idle', short_label: '🚀 Upload Agent' });
+        applyAgentState('analytics', { status: 'idle', short_label: '📊 Analytics Agent' });
+        fetchAgentStatus();
+      }
+    };
+
+    // 6. Loop Animasi 3D & Posisi Label
+    const clock = new THREE.Clock();
+    const tempVec = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      Object.values(agents3D).forEach((a, idx) => {
+        if (a.status === 'working') {
+          // Animasi mengetik cepat & kepala mengangguk
+          a.leftArm.rotation.x = 0.8 + Math.sin(t * 16 + idx) * 0.28;
+          a.rightArm.rotation.x = 0.8 + Math.cos(t * 16 + idx) * 0.28;
+          a.head.rotation.y = Math.sin(t * 3 + idx) * 0.15;
+          a.botGroup.position.y = Math.abs(Math.sin(t * 8)) * 0.06;
+        } else if (a.status === 'success') {
+          // Animasi selebrasi ringan
+          a.botGroup.position.y = Math.abs(Math.sin(t * 4 + idx)) * 0.12;
+          a.leftArm.rotation.x = 0.4;
+          a.rightArm.rotation.x = 0.4;
+        } else {
+          // Animasi bernapas santai saat siaga
+          a.botGroup.position.y = Math.sin(t * 2 + idx) * 0.02;
+          a.head.rotation.y = Math.sin(t * 0.8 + idx) * 0.1;
+          a.leftArm.rotation.x = 0.8;
+          a.rightArm.rotation.x = 0.8;
+        }
+
+        // Update koordinat label HTML di atas kepala karakter 3D
+        tempVec.set(a.group.position.x, 2.45 + a.botGroup.position.y, a.group.position.z + 0.65);
+        tempVec.project(camera);
+        const x = (tempVec.x * 0.5 + 0.5) * window.innerWidth;
+        const y = (-(tempVec.y * 0.5) + 0.5) * window.innerHeight;
+        a.labelEl.style.left = `${x}px`;
+        a.labelEl.style.top = `${y}px`;
+      });
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    fetchAgentStatus();
+    setInterval(fetchAgentStatus, 15000);
+    animate();
+  </script>
+</body>
+</html>
