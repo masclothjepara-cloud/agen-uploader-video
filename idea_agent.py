@@ -3,6 +3,7 @@ import requests
 from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+from status_reporter import update_agent_status
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"].strip()
 ALLOWED_CHAT_ID = str(os.environ["TELEGRAM_CHAT_ID"]).strip()
@@ -15,9 +16,6 @@ YT_REFRESH_TOKEN = os.environ["YT_REFRESH_TOKEN"].strip()
 PROTO = "https://"
 TG_HOST = "api.telegram.org"
 
-# ==============================================================================
-# PENGATURAN KHUSUS CHANNEL FAKTA UNIK & SAINS POPULER
-# ==============================================================================
 NICHE_CHANNEL = (
     "Fakta unik sains populer, fenomena alam semesta, rahasia tubuh manusia, sejarah penemuan, "
     "dan fakta teknologi mengejutkan berdurasi 35-45 detik yang akurat secara ilmiah namun "
@@ -28,7 +26,6 @@ GAYA_BAHASA = (
     "agar enak didengar saat dibacakan voice-over YouTube Shorts."
 )
 TARGET_AUDIENS = "Penonton umum di Indonesia (remaja hingga dewasa) yang menyukai wawasan baru dan sains populer."
-# ==============================================================================
 
 client = genai.Client(api_key=GEMINI_KEY)
 
@@ -37,7 +34,7 @@ def send_telegram_long(text):
     url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/sendMessage"
     for i in range(0, len(text), 4000):
         chunk = text[i:i + 4000]
-        requests.post(url, json={"chat_id": ALLOWED_CHAT_ID, "text": chunk})
+        requests.post(url, json={"chat_id": ALLOWED_CHAT_ID, "text": chunk}, timeout=20)
 
 
 def get_recent_channel_videos():
@@ -127,11 +124,17 @@ def generate_daily_ideas(channel_context):
 if __name__ == "__main__":
     print("Mengambil data performa video terbaru dari YouTube...")
     context = get_recent_channel_videos()
-    print(context)
 
     print("Meracik 3 ide fakta unik & sains populer dengan Gemini AI...")
     ideas_report = generate_daily_ideas(context)
 
     header = "🔬 BRIEFING FAKTA UNIK & SAINS POPULER HARI INI\n\n"
     send_telegram_long(header + ideas_report)
+
+    update_agent_status(
+        "idea",
+        "success",
+        "3 Ide Terkirim!",
+        "Berhasil menyusun 3 naskah & prompt visual Fakta Unik & Sains ke Telegram.",
+    )
     print("Selesai! 3 ide fakta sains telah dikirim ke Telegram.")
