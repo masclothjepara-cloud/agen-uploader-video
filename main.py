@@ -7,6 +7,7 @@ from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
+from status_reporter import update_agent_status
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"].strip()
 ALLOWED_CHAT_ID = str(os.environ["TELEGRAM_CHAT_ID"]).strip()
@@ -41,7 +42,6 @@ def save_last_offset(offset):
 
 
 def ack_telegram_updates(last_update_id):
-    # Memberitahu server Telegram bahwa semua pesan sampai ID ini sudah selesai diproses
     url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/getUpdates"
     http.get(url, params={"offset": last_update_id + 1, "timeout": 1}, timeout=15)
 
@@ -64,7 +64,7 @@ def generate_science_seo(topic_caption):
     {{
         "title": "Judul fakta unik yang bikin penasaran maksimal 60 karakter + wajib akhiri dengan #Shorts",
         "description": "Penjelasan singkat fakta menarik 2-3 kalimat yang padat informasi, ajakan komentar ringan, lalu tutup dengan 5 hashtag relevan seperti #FaktaUnik #SainsPopuler #TahukahKamu #Edukasi #Shorts",
-        "tags": ["fakta unik", "sains populer", "tahukah kamu", "fakta menarik", "pengetahuan umum", "sains indonesia", "edukasi", "shorts"]
+        "tags": ["fakta unik", "sains populer", "tahukah kamu", "fakta menarik", "pengetahuan umum", "fakta dunia", "fakta sains", "edukasi", "shorts indonesia", "shorts"]
     }}
     """
     response = client.models.generate_content(
@@ -125,11 +125,10 @@ def process_telegram_queue():
 
     if not updates:
         print("Tidak ada antrean video baru di Telegram.")
+        update_agent_status("upload", "idle", "🚀 Upload Agent", "Siaga — belum ada antrean video baru di Telegram.")
         return
 
     latest_update_id = updates[-1]["update_id"]
-
-    # Cari HANYA 1 video terbaru dari chat Anda, abaikan video-video lama yang menumpuk
     target_update = None
     for upd in reversed(updates):
         msg = upd.get("message", {})
@@ -142,6 +141,7 @@ def process_telegram_queue():
     if not target_update:
         save_last_offset(latest_update_id)
         ack_telegram_updates(latest_update_id)
+        update_agent_status("upload", "idle", "🚀 Upload Agent", "Siaga — menunggu kiriman video berikutnya.")
         print("Tidak ada file video baru dalam pesan masuk.")
         return
 
@@ -176,14 +176,21 @@ def process_telegram_queue():
             f"🔗 Link: {yt_link}"
         )
 
+        update_agent_status(
+            "upload",
+            "success",
+            "Tayang di YouTube!",
+            f"Berhasil mengunggah: {seo_data['title']}",
+        )
+
         if os.path.exists(local_filename):
             os.remove(local_filename)
 
     except Exception as e:
+        update_agent_status("upload", "idle", "⚠️ Upload Tertunda", f"Gagal upload: {str(e)[:80]}")
         send_telegram_msg(f"❌ Gagal memproses video:\n{str(e)}")
         raise e
     finally:
-        # Tandai SEMUA antrean lama sampai pesan terbaru sebagai sudah selesai agar tidak diulang
         save_last_offset(latest_update_id)
         ack_telegram_updates(latest_update_id)
 
