@@ -1,0 +1,55 @@
+name: Auto Video Producer (ElevenLabs + Stickman)
+
+on:
+  schedule:
+    - cron: '30 22,4,10 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  produce-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Python & Node Dependencies + Font Poppins
+        run: |
+          pip install -r requirements.txt
+          npm install playwright
+          npx playwright install chromium --with-deps
+          npm pack @fontsource/poppins@5.0.8
+          tar xzf fontsource-poppins-5.0.8.tgz
+
+      - name: Jalankan Agen Produksi Video
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python video_producer_agent.py
+
+      - name: Simpan Status Kantor 3D
+        if: always()
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add agent_status.json
+          git commit -m "Update status video producer agent" || exit 0
+          git push
