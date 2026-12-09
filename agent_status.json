@@ -9,6 +9,6 @@
     "status": "idle",
     "short_label": "⚠️ Produksi Gagal",
     "task": "Error: ElevenLabs API error (402): {\"detail\":{\"type\":\"payment_required\",\"code\":\"paid_plan_re",
-    "updated_at": "10 Dec 2026, 01:03 WIB"
+    "updated_at": "10 Dec 2026, 01:19 WIB"
   }
 }
