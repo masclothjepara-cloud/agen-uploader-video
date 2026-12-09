@@ -8,7 +8,7 @@
   "producer": {
     "status": "idle",
     "short_label": "⚠️ Produksi Gagal",
-    "task": "Error: 404 NOT_FOUND. {'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash",
-    "updated_at": "10 Dec 2026, 00:32 WIB"
+    "task": "Error: 503 UNAVAILABLE. {'error': {'code': 503, 'message': 'This model is currently experien",
+    "updated_at": "10 Dec 2026, 00:55 WIB"
   }
 }
