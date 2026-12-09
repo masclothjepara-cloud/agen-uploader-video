@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import time
 import subprocess
 import requests
 from google import genai
@@ -88,10 +89,28 @@ Balas HANYA dalam format JSON murni tanpa markdown ```json:
   "reel_js": "const REEL = {{ ... }}; ..."
 }}
 """
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-    )
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
+    response = None
+
+    for attempt in range(4):
+        model_name = models_to_try[attempt % len(models_to_try)]
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+            )
+            break
+        except Exception as e:
+            err_msg = str(e)
+            if "503" in err_msg or "UNAVAILABLE" in err_msg or "429" in err_msg:
+                print(f"Server {model_name} sibuk (percobaan {attempt + 1}/4), menunggu 15 detik...")
+                time.sleep(15)
+            else:
+                raise e
+
+    if response is None:
+        raise RuntimeError("Seluruh percobaan ke Gemini API gagal karena server sibuk (503).")
+
     raw = response.text.strip()
     raw = re.sub(r"^```json\s*", "", raw)
     raw = re.sub(r"\s*```$", "", raw)
