@@ -4,6 +4,7 @@ from datetime import datetime, timezone, timedelta
 from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+from status_reporter import update_agent_status
 
 BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"].strip()
 ALLOWED_CHAT_ID = str(os.environ["TELEGRAM_CHAT_ID"]).strip()
@@ -40,7 +41,7 @@ def get_channel_analytics_data():
     ch_res = youtube.channels().list(part="snippet,statistics,contentDetails", mine=True).execute()
     items = ch_res.get("items", [])
     if not items:
-        return None
+        return None, "0", "0"
 
     ch = items[0]
     title = ch["snippet"]["title"]
@@ -84,7 +85,7 @@ def get_channel_analytics_data():
         f"Daftar 25 Video Terakhir & Jam Tayang (WIB):\n"
         + ("\n".join(videos_data) if videos_data else "Belum ada video terunggah.")
     )
-    return report_input
+    return report_input, subs, total_views
 
 
 def analyze_performance(raw_data):
@@ -118,7 +119,7 @@ def analyze_performance(raw_data):
 
 if __name__ == "__main__":
     print("Mengambil data statistik channel dari YouTube...")
-    data = get_channel_analytics_data()
+    data, subs, views = get_channel_analytics_data()
     if not data:
         print("Channel tidak ditemukan.")
         exit(0)
@@ -128,4 +129,11 @@ if __name__ == "__main__":
 
     header = "📊 LAPORAN EVALUASI MINGGUAN YOUTUBE SHORTS\n━━━━━━━━━━━━━━━━━━━━\n\n"
     send_telegram_long(header + analysis)
+
+    update_agent_status(
+        "analytics",
+        "success",
+        "Laporan Terkirim!",
+        f"Evaluasi selesai ({subs} subscriber, {views} total views). Laporan dikirim ke Telegram.",
+    )
     print("Selesai! Laporan analisis berhasil dikirim ke Telegram.")
