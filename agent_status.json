@@ -4,5 +4,11 @@
     "short_label": "3 Ide Terkirim!",
     "task": "Berhasil menyusun 3 naskah & prompt visual Fakta Unik & Sains ke Telegram.",
     "updated_at": "09 Dec 2026, 22:43 WIB"
+  },
+  "producer": {
+    "status": "idle",
+    "short_label": "⚠️ Produksi Gagal",
+    "task": "Error: No connection adapters were found for '[https://api.elevenlabs.io/v1/text-to-speech/]",
+    "updated_at": "10 Dec 2026, 00:05 WIB"
   }
 }
