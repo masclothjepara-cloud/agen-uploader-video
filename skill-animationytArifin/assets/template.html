@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Kenapa langit malam gelap?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#15131a;color:#f3f1f7;font:15px/1.4 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:10px 12px 28px}
+h1{font-size:16px;margin:4px 0 8px;font-weight:700;text-align:center}
+#stage{width:min(100%,calc(66vh*9/16));aspect-ratio:9/16;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 8px 30px #0008}
+#stage canvas{width:100%;height:100%;display:block}
+#bar{width:min(100%,520px);margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button,.btn,select{flex:1 1 0;min-width:120px;padding:12px 10px;border:0;border-radius:12px;background:#2b2735;color:#fff;font:600 14px system-ui;text-align:center;cursor:pointer;text-decoration:none}
+.main{background:#ffc61a;color:#1d1b22}.on{background:#3a8d5c}
+input[type=range]{width:100%;accent-color:#ffc61a}
+#status{font-size:13px;color:#b9b4c6;min-height:1.4em;text-align:center}
+#out{display:none;flex-direction:column;gap:8px}#out video{width:100%;border-radius:12px;background:#000}
+#prompter{display:none;position:fixed;inset:0;background:#0d0c10f5;z-index:9;padding:20px 20px 90px;overflow:auto}
+#prompter p{font-size:23px;line-height:1.5;margin:0 0 16px}
+#prompter .hint{font-size:14px;color:#ff8a80}
+#bStop{position:fixed;left:20px;right:20px;bottom:20px;background:#e0453a;font-size:17px;padding:16px}
+</style></head><body>
+<h1 id="ttl"></h1>
+<div id="stage"><canvas id="c"></canvas></div>
+<div id="bar">
+ <input id="scrub" type="range" min="0" max="1000" value="0">
+ <div class="row"><button id="bPlay" class="main">▶ Putar</button><button id="bRec">⏺ Rekam video</button></div>
+ <div class="row"><button id="bMic">🎙 Rekam suara saya</button><label class="btn">📁 Pakai file suara<input id="fVo" type="file" accept="audio/*" hidden></label></div>
+ <div class="row"><button id="bHd">Kualitas: 720p</button></div>
+ <div id="status">Menyiapkan…</div>
+ <div id="out"><video id="vid" controls playsinline></video><div class="row"><a id="dl" class="btn main">⬇ Simpan video</a><button id="bShare">↗ Bagikan</button></div></div>
+</div>
+<div id="prompter"><p class="hint">● Merekam. Bacakan pelan dan jelas, beri jeda sebentar di setiap titik.</p><div id="ptext"></div><button id="bStop">■ Selesai merekam</button></div>
+<script>
+// ===================== ENGINE BANGZONA v1 — SALIN PERSIS, JANGAN DIUBAH =====================
+// ---------- dasar ----------
+const W = 1080, H = 1920, TAU = Math.PI * 2, INK = '#221c22';
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t, inv = (a, b, v) => clamp((v - a) / (b - a));
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, easeOut = t => 1 - Math.pow(1 - t, 3), easeIn = t => t * t * t;
+const backOut = t => { const c = 1.9; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+const elastic = t => t <= 0 ? 0 : t >= 1 ? 1 : Math.pow(2, -10 * t) * Math.sin((t * 10 - .75) * TAU / 3) + 1;
+function kf(t, keys, fn = ease) {
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 0; i < keys.length - 1; i++) {
+    const [t0, v0] = keys[i], [t1, v1] = keys[i + 1];
+    if (t <= t1) { const e = (keys[i + 1][2] || fn)(inv(t0, t1, t)); return Array.isArray(v0) ? v0.map((x, j) => lerp(x, v1[j], e)) : lerp(v0, v1, e); }
+  }
+  return keys[keys.length - 1][1];
+}
+function rng(seed) { let s = (seed * 9301 + 49297) >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; }; }
+function shake(t, amp, freq = 1, seed = 0) { return [amp * (Math.sin(t * 13.1 * freq + seed) * .6 + Math.sin(t * 7.3 * freq + 1.3 + seed) * .4), amp * (Math.sin(t * 11.7 * freq + 2.1 + seed) * .6 + Math.sin(t * 5.9 * freq + .4 + seed) * .4)]; }
+const handheld = (t, a = 4) => shake(t * .35, a, 1, 2);
+const popIn = (t, t0, d = .35) => t < t0 ? 0 : backOut(clamp((t - t0) / d));
+const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+// ---------- bentuk ----------
+function circle(ctx, x, y, r) { ctx.beginPath(); ctx.arc(x, y, Math.max(.01, r), 0, TAU); }
+function ellipse(ctx, x, y, rx, ry, rot = 0) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(.001, rx), Math.max(.001, ry), rot, 0, TAU); }
+function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function poly(ctx, pts, close = true) { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); if (close) ctx.closePath(); }
+function fs(ctx, fill, lw = 6, stroke = INK) { if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (lw > 0) { ctx.lineWidth = lw; ctx.strokeStyle = stroke; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(); } }
+function line(ctx, x1, y1, x2, y2, lw, col = INK) { ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineWidth = lw; ctx.strokeStyle = col; ctx.lineCap = 'round'; ctx.stroke(); }
+function text(ctx, str, x, y, size, fill = '#fff', stroke = INK, sw = 0, weight = 800, align = 'center') {
+  ctx.font = `${weight} ${size}px Poppins, system-ui, sans-serif`; ctx.textAlign = align; ctx.textBaseline = 'middle';
+  if (sw) { ctx.lineWidth = sw; ctx.strokeStyle = stroke; ctx.lineJoin = 'round'; ctx.strokeText(str, x, y); }
+  ctx.fillStyle = fill; ctx.fillText(str, x, y);
+}
+// ---------- kanvas & kamera ----------
+let K = 720 / 1080;
+const cv = document.getElementById('c'), out = cv.getContext('2d'), buf = document.createElement('canvas'), bctx = buf.getContext('2d');
+function setRes(k) { K = k; cv.width = buf.width = Math.round(W * K); cv.height = buf.height = Math.round(H * K); }
+function screen(ctx) { ctx.setTransform(K, 0, 0, K, 0, 0); }
+// c = {x, y, z, r}: titik (x,y) dunia ada di tengah layar, z = zoom, r = miring. par < 1 = lapisan jauh (parallax)
+function CAM(ctx, c = {}, par = 1) {
+  const z = 1 + ((c.z || 1) - 1) * par, x = c.x ?? 540, y = c.y ?? 960;
+  ctx.setTransform(K, 0, 0, K, 0, 0); ctx.translate(540, 960); ctx.rotate((c.r || 0) * par); ctx.scale(z, z); ctx.translate(-(540 + (x - 540) * par), -(960 + (y - 960) * par));
+}
+// ---------- dunia (latar & properti) ----------
+function sky(ctx, top = '#5fb0ec', bot = '#eef7ff') { ctx.save(); screen(ctx); const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, top); g.addColorStop(1, bot); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore(); }
+function sky3(ctx, a, b, c) { ctx.save(); screen(ctx); const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, a); g.addColorStop(.55, b); g.addColorStop(1, c); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore(); }
+function sun(ctx, x, y, r, t = 0, col = '#ffd23f', glow = 1) {
+  const g = ctx.createRadialGradient(x, y, r * .5, x, y, r * 3.2); g.addColorStop(0, hexA('#fff6c8', .7 * glow)); g.addColorStop(1, 'rgba(255,240,180,0)'); ctx.fillStyle = g; ctx.fillRect(x - r * 3.3, y - r * 3.3, r * 6.6, r * 6.6);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(t * .15); ctx.fillStyle = hexA('#fff3b0', .35 * glow);
+  for (let i = 0; i < 12; i++) { ctx.rotate(TAU / 12); poly(ctx, [[r * 1.15, -r * .1], [r * 2.1, 0], [r * 1.15, r * .1]]); ctx.fill(); }
+  ctx.restore(); const d = ctx.createRadialGradient(x - r * .3, y - r * .3, r * .1, x, y, r); d.addColorStop(0, '#fffbe6'); d.addColorStop(1, col); circle(ctx, x, y, r); ctx.fillStyle = d; ctx.fill();
+}
+function cloud(ctx, x, y, s, seed = 1, a = 1) {
+  const R = rng(seed), bumps = [[-1.1, .15, .45], [-.55, -.2, .62], [.1, -.38, .72], [.75, -.12, .55], [1.2, .18, .4]].map(([bx, by, br]) => [bx, by, br * (.85 + R() * .3)]);
+  const shp = () => { ctx.beginPath(); bumps.forEach(([bx, by, br]) => { ctx.moveTo(x + (bx + br) * s, y + by * s); ctx.arc(x + bx * s, y + by * s, br * s, 0, TAU); }); ctx.rect(x - 1.3 * s, y + .05 * s, 2.6 * s, .38 * s); };
+  ctx.save(); ctx.globalAlpha *= a; shp(); ctx.fillStyle = '#fff'; ctx.fill(); ctx.save(); shp(); ctx.clip(); const g = ctx.createLinearGradient(0, y - .2 * s, 0, y + .45 * s); g.addColorStop(0, 'rgba(160,190,230,0)'); g.addColorStop(1, 'rgba(150,180,225,.55)'); ctx.fillStyle = g; ctx.fillRect(x - 2 * s, y - s, 4 * s, 2 * s); ctx.restore(); ctx.restore();
+}
+function ground(ctx, y, c1 = '#9ad97a', c2 = '#5aa84a') { const g = ctx.createLinearGradient(0, y, 0, y + 900); g.addColorStop(0, c1); g.addColorStop(1, c2); ctx.fillStyle = g; ctx.fillRect(-3000, y, 7080, 4000); ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(-3000, y, 7080, 6); }
+function hill(ctx, cx, y, w, h, col = '#6cc04f') { ctx.beginPath(); ctx.ellipse(cx, y, w / 2, h, 0, Math.PI, 0); ctx.lineTo(cx + w / 2, y + 2000); ctx.lineTo(cx - w / 2, y + 2000); ctx.closePath(); const g = ctx.createLinearGradient(0, y - h, 0, y + 400); g.addColorStop(0, col); g.addColorStop(1, '#3d8a31'); ctx.fillStyle = g; ctx.fill(); }
+function tree(ctx, x, y, s = 1, t = 0, col = '#4fae4c') {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); rrect(ctx, -18, -190, 36, 190, 10); ctx.fillStyle = '#7a4b2a'; ctx.fill();
+  const sw = Math.sin(t * 1.3) * 4; [[-60, -230, 85], [55, -245, 90], [0, -310, 105]].forEach(([bx, by, r], i) => { const g = ctx.createRadialGradient(bx - r * .3 + sw, by - r * .4, r * .1, bx + sw, by, r); g.addColorStop(0, '#8fe07a'); g.addColorStop(1, col); circle(ctx, bx + sw * (i + 1) * .5, by, r); ctx.fillStyle = g; ctx.fill(); }); ctx.restore();
+}
+function bush(ctx, x, y, s = 1, col = '#4fae4c') { ctx.save(); ctx.translate(x, y); ctx.scale(s, s); [[-50, -40, 55], [10, -60, 70], [65, -35, 50]].forEach(([bx, by, r]) => { const g = ctx.createRadialGradient(bx - 15, by - 20, 5, bx, by, r); g.addColorStop(0, '#8fe07a'); g.addColorStop(1, col); circle(ctx, bx, by, r); ctx.fillStyle = g; ctx.fill(); }); ctx.restore(); }
+function house(ctx, x, y, s = 1, wall = '#f6e3c1', roof = '#d8553f') {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); rrect(ctx, -170, -260, 340, 260, 6); fs(ctx, wall, 0); ctx.fillStyle = 'rgba(0,0,0,.08)'; ctx.fillRect(60, -260, 110, 260);
+  poly(ctx, [[-200, -250], [0, -420], [200, -250]]); fs(ctx, roof, 0); rrect(ctx, -40, -150, 80, 150, [40, 40, 0, 0]); fs(ctx, '#8a5530', 0);
+  for (const wx of [-120, 70]) { rrect(ctx, wx, -210, 60, 60, 6); fs(ctx, '#bfe6ff', 6, '#fff'); } ctx.restore();
+}
+function city(ctx, baseY, seed = 3, col = '#8ea8cc', win = 'rgba(255,255,255,.55)') {
+  const R = rng(seed); let x = -500;
+  while (x < 1600) { const w = 120 + R() * 140, h = 250 + R() * 520; ctx.fillStyle = col; ctx.fillRect(x, baseY - h, w, h); ctx.fillStyle = win; for (let wy = baseY - h + 30; wy < baseY - 40; wy += 58) for (let wx = x + 22; wx < x + w - 30; wx += 44) if (R() > .35) ctx.fillRect(wx, wy, 20, 28); x += w + 8; }
+}
+function room(ctx, o = {}) {
+  const fy = o.floorY ?? 1480, wall = o.wall || '#f1e4d3', floor = o.floor || '#c8905d';
+  ctx.fillStyle = wall; ctx.fillRect(-2000, -2000, 5080, fy + 2000); ctx.fillStyle = 'rgba(0,0,0,.05)'; for (let x = -2000; x < 3080; x += 120) ctx.fillRect(x, -2000, 4, fy + 2000);
+  const g = ctx.createLinearGradient(0, fy, 0, fy + 700); g.addColorStop(0, floor); g.addColorStop(1, '#7c5434'); ctx.fillStyle = g; ctx.fillRect(-2000, fy, 5080, 3000);
+  ctx.strokeStyle = 'rgba(0,0,0,.12)'; ctx.lineWidth = 4; for (let i = -14; i <= 14; i++) { ctx.beginPath(); ctx.moveTo(540 + i * 90, fy); ctx.lineTo(540 + i * 260, fy + 1500); ctx.stroke(); }
+  ctx.fillStyle = '#fff'; ctx.fillRect(-2000, fy - 34, 5080, 34); ctx.fillStyle = 'rgba(0,0,0,.08)'; ctx.fillRect(-2000, fy - 6, 5080, 6);
+  if (o.window !== false) { const wx = o.winX ?? 720, wy = o.winY ?? 520; rrect(ctx, wx - 170, wy - 210, 340, 420, 10); fs(ctx, '#ffffff', 0); const sg = ctx.createLinearGradient(0, wy - 190, 0, wy + 190); sg.addColorStop(0, o.winSky || '#62bdf2'); sg.addColorStop(1, '#d9f2ff'); rrect(ctx, wx - 150, wy - 190, 300, 380, 6); ctx.fillStyle = sg; ctx.fill(); line(ctx, wx, wy - 190, wx, wy + 190, 14, '#fff'); line(ctx, wx - 150, wy, wx + 150, wy, 14, '#fff'); }
+  if (o.frame !== false) { const px = o.frameX ?? 260, py = o.frameY ?? 560; rrect(ctx, px - 110, py - 80, 220, 160, 8); fs(ctx, '#f7c948', 12, '#6b4a2b'); poly(ctx, [[px - 90, py + 60], [px - 20, py - 30], [px + 30, py + 30], [px + 60, py], [px + 90, py + 60]]); fs(ctx, '#58a85a', 0); }
+}
+function table(ctx, x, y, s = 1, col = '#a8693a') { ctx.save(); ctx.translate(x, y); ctx.scale(s, s); for (const lx of [-170, 150]) { rrect(ctx, lx, -230, 22, 230, 6); fs(ctx, '#7a4a28', 0); } rrect(ctx, -210, -260, 420, 40, 12); fs(ctx, col, 0); ctx.fillStyle = 'rgba(255,255,255,.2)'; ctx.fillRect(-200, -258, 400, 8); ctx.restore(); }
+function laptop(ctx, x, y, s = 1, scr) { ctx.save(); ctx.translate(x, y); ctx.scale(s, s); rrect(ctx, -110, -150, 220, 140, 10); fs(ctx, '#3b3f4a', 0); rrect(ctx, -98, -140, 196, 120, 6); ctx.fillStyle = '#7fc8ff'; ctx.fill(); if (scr) { ctx.save(); rrect(ctx, -98, -140, 196, 120, 6); ctx.clip(); ctx.translate(-98, -140); scr(ctx, 196, 120); ctx.restore(); } poly(ctx, [[-135, -10], [135, -10], [150, 4], [-150, 4]]); fs(ctx, '#c9ced8', 0); ctx.restore(); }
+function phone(ctx, x, y, s = 1, rot = 0, scr) { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s); rrect(ctx, -70, -140, 140, 280, 22); fs(ctx, '#1d1b22', 0); rrect(ctx, -62, -128, 124, 256, 16); ctx.fillStyle = '#eaf4ff'; ctx.fill(); if (scr) { ctx.save(); rrect(ctx, -62, -128, 124, 256, 16); ctx.clip(); ctx.translate(-62, -128); scr(ctx, 124, 256); ctx.restore(); } rrect(ctx, -20, -124, 40, 8, 4); ctx.fillStyle = '#1d1b22'; ctx.fill(); ctx.restore(); }
+function board(ctx, x, y, w, h, title = '', col = '#ffffff') { rrect(ctx, x - w / 2 - 14, y - h / 2 - 14, w + 28, h + 28, 18); fs(ctx, '#5a5f6e', 0); rrect(ctx, x - w / 2, y - h / 2, w, h, 10); fs(ctx, col, 0); if (title) text(ctx, title, x, y - h / 2 + 60, 54, INK, INK, 0, 800); }
+function arrow(ctx, x1, y1, x2, y2, p = 1, col = '#ff4d3d', w = 18, bend = 0) {
+  if (p <= 0) return; const mx = (x1 + x2) / 2 - (y2 - y1) * bend, my = (y1 + y2) / 2 + (x2 - x1) * bend, q = (a, b, c, u) => (1 - u) * (1 - u) * a + 2 * (1 - u) * u * b + u * u * c;
+  ctx.beginPath(); ctx.moveTo(x1, y1); const n = 24; for (let i = 1; i <= n * p; i++) ctx.lineTo(q(x1, mx, x2, i / n), q(y1, my, y2, i / n));
+  const ex = q(x1, mx, x2, p), ey = q(y1, my, y2, p); ctx.lineTo(ex, ey); ctx.lineWidth = w; ctx.strokeStyle = col; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
+  const u = Math.max(0, p - .04), a = Math.atan2(ey - q(y1, my, y2, u), ex - q(x1, mx, x2, u)); ctx.save(); ctx.translate(ex, ey); ctx.rotate(a); poly(ctx, [[w * 1.6, 0], [-w * .8, -w * 1.4], [-w * .8, w * 1.4]]); ctx.fillStyle = col; ctx.fill(); ctx.restore();
+}
+function bars(ctx, x, y, w, h, vals, p = 1, cols = ['#ff6b5a', '#ffc23d', '#4fc3f7', '#7bd88f']) { const n = vals.length, bw = w / n * .64, mx = Math.max(...vals); vals.forEach((v, i) => { const e = backOut(clamp(p * n - i)), bh = h * v / mx * clamp(e, 0, 1.2); rrect(ctx, x + i * w / n + (w / n - bw) / 2, y - bh, bw, bh, [12, 12, 0, 0]); fs(ctx, cols[i % cols.length], 0); }); line(ctx, x - 10, y, x + w + 10, y, 8, INK); }
+function label(ctx, str, x, y, size = 60, bg = '#ffffff', fg = INK, sc = 1) {
+  if (sc <= 0) return; ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc); ctx.font = `800 ${size}px Poppins, system-ui, sans-serif`; const w = ctx.measureText(str).width + size * .9, h = size * 1.45;
+  ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 8; rrect(ctx, -w / 2, -h / 2, w, h, h / 2); ctx.fillStyle = bg; ctx.fill(); ctx.shadowColor = 'transparent'; text(ctx, str, 0, 2, size, fg); ctx.restore();
+}
+function icon(ctx, name, x, y, s = 1, t = 0) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.lineCap = ctx.lineJoin = 'round';
+  const disc = (c) => { ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 6; circle(ctx, 0, 0, 70); ctx.fillStyle = c; ctx.fill(); ctx.shadowColor = 'transparent'; };
+  switch (name) {
+    case 'q': disc('#ffffff'); text(ctx, '?', 0, 6, 100, '#3a7bd5'); break;
+    case 'ex': disc('#ffd23f'); text(ctx, '!', 0, 6, 100, INK); break;
+    case 'check': disc('#3fbf6a'); poly(ctx, [[-32, 0], [-8, 26], [36, -24]], false); ctx.lineWidth = 18; ctx.strokeStyle = '#fff'; ctx.stroke(); break;
+    case 'cross': disc('#e5483c'); line(ctx, -26, -26, 26, 26, 18, '#fff'); line(ctx, 26, -26, -26, 26, 18, '#fff'); break;
+    case 'bulb': { const g = ctx.createRadialGradient(0, -20, 5, 0, -10, 90); g.addColorStop(0, 'rgba(255,240,150,.9)'); g.addColorStop(1, 'rgba(255,240,150,0)'); ctx.fillStyle = g; ctx.fillRect(-100, -120, 200, 200); circle(ctx, 0, -20, 46); fs(ctx, '#ffe04d', 0); rrect(ctx, -22, 22, 44, 34, 8); fs(ctx, '#9aa3b5', 0); break; }
+    case 'heart': ctx.beginPath(); ctx.moveTo(0, 40); ctx.bezierCurveTo(-90, -20, -40, -80, 0, -35); ctx.bezierCurveTo(40, -80, 90, -20, 0, 40); fs(ctx, '#ff4d6a', 0); break;
+    case 'coin': circle(ctx, 0, 0, 56); fs(ctx, '#ffcf3a', 8, '#c98f0b'); text(ctx, '$', 0, 4, 64, '#c98f0b'); break;
+    case 'money': rrect(ctx, -80, -44, 160, 88, 10); fs(ctx, '#6fcf7a', 6, '#3d8f48'); circle(ctx, 0, 0, 24); fs(ctx, null, 6, '#3d8f48'); break;
+    case 'clock': disc('#ffffff'); circle(ctx, 0, 0, 58); fs(ctx, null, 8, INK); line(ctx, 0, 0, 0, -38, 8); line(ctx, 0, 0, Math.cos(t * 4) * 30, Math.sin(t * 4) * 30, 8, '#e5483c'); break;
+    case 'star': { const pts = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 28 : 64; pts.push([Math.cos(a) * r, Math.sin(a) * r]); } poly(ctx, pts); fs(ctx, '#ffd23f', 0); break; }
+    case 'zzz': text(ctx, 'z', -20, 20, 50, '#6b7cff'); text(ctx, 'z', 10, -10, 66, '#6b7cff'); text(ctx, 'z', 44, -48, 82, '#6b7cff'); break;
+    case 'fire': ctx.beginPath(); ctx.moveTo(0, -80); ctx.bezierCurveTo(60, -20, 60, 50, 0, 60); ctx.bezierCurveTo(-60, 50, -60, -20, 0, -80); fs(ctx, '#ff7a2f', 0); ctx.beginPath(); ctx.moveTo(0, -20); ctx.bezierCurveTo(30, 10, 30, 50, 0, 55); ctx.bezierCurveTo(-30, 50, -30, 10, 0, -20); fs(ctx, '#ffd23f', 0); break;
+  }
+  ctx.restore();
+}
+// ---------- properti CTA ----------
+function subscribeBtn(ctx, x, y, s = 1, done = 0) {
+  if (s <= 0) return; ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  const w = 560, h = 140, k = 1 - .08 * Math.sin(clamp(done) * Math.PI);
+  ctx.scale(k, k); ctx.shadowColor = 'rgba(20,10,40,.3)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12;
+  rrect(ctx, -w / 2, -h / 2, w, h, h / 2); ctx.fillStyle = done >= 1 ? '#3b3a45' : '#e62117'; ctx.fill(); ctx.shadowColor = 'transparent';
+  const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2); g.addColorStop(0, 'rgba(255,255,255,.22)'); g.addColorStop(.5, 'rgba(255,255,255,0)'); rrect(ctx, -w / 2, -h / 2, w, h, h / 2); ctx.fillStyle = g; ctx.fill();
+  text(ctx, done >= 1 ? 'SUBSCRIBED' : 'SUBSCRIBE', 0, 4, 66, '#fff');
+  ctx.restore();
+}
+function bell(ctx, x, y, s = 1, t = 0, ring = 0) {
+  if (s <= 0) return; ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(t * 28) * .3 * ring); ctx.scale(s, s);
+  ctx.shadowColor = 'rgba(20,10,40,.3)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 8; circle(ctx, 0, 0, 78); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.shadowColor = 'transparent';
+  ctx.beginPath(); ctx.moveTo(-38, 22); ctx.quadraticCurveTo(-30, 12, -30, -8); ctx.quadraticCurveTo(-30, -42, 0, -44); ctx.quadraticCurveTo(30, -42, 30, -8); ctx.quadraticCurveTo(30, 12, 38, 22); ctx.closePath(); fs(ctx, '#ffc61a', 6, '#2a2433');
+  circle(ctx, 0, 32, 10); fs(ctx, '#2a2433', 0);
+  if (ring > 0) for (const sd of [-1, 1]) { ctx.beginPath(); ctx.arc(0, -6, 62, sd > 0 ? -.6 : Math.PI - .5, sd > 0 ? -.1 : Math.PI + .1); ctx.lineWidth = 7; ctx.strokeStyle = hexA('#ffc61a', ring); ctx.stroke(); }
+  ctx.restore();
+}
+function commentBox(ctx, x, y, s = 1, str = 'Tulis komentar…', p = 1) {
+  if (s <= 0) return; ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  const w = 760, h = 170; ctx.shadowColor = 'rgba(20,10,40,.25)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 12;
+  rrect(ctx, -w / 2, -h / 2, w, h, 44); ctx.fillStyle = '#ffffff'; ctx.fill(); poly(ctx, [[-w / 2 + 90, h / 2 - 4], [-w / 2 + 60, h / 2 + 50], [-w / 2 + 150, h / 2 - 4]]); ctx.fill(); ctx.shadowColor = 'transparent';
+  circle(ctx, -w / 2 + 85, 0, 46); ctx.fillStyle = '#ffc61a'; ctx.fill(); rrect(ctx, -w / 2 + 62, -22, 46, 40, 10); ctx.fillStyle = '#f8f8fb'; ctx.fill(); ctx.fillStyle = '#5b3420'; ctx.fillRect(-w / 2 + 60, -30, 50, 14);
+  const shown = str.slice(0, Math.round(str.length * clamp(p)));
+  text(ctx, shown + (p < 1 && Math.sin(performance.now() / 90) > 0 ? '|' : ''), -w / 2 + 160, 4, 50, p >= 1 ? '#222' : '#555', INK, 0, 700, 'left');
+  ctx.restore();
+}
+// ---------- efek ----------
+function burst(ctx, x, y, r, n = 11, fill = '#ffd23a', seed = 5) { const R = rng(seed), pts = []; for (let i = 0; i < n * 2; i++) { const a = i / (n * 2) * TAU, rr = i % 2 ? r * .55 * (.85 + R() * .3) : r * (.8 + R() * .4); pts.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]); } poly(ctx, pts); fs(ctx, fill, r * .06, '#fff'); }
+function flash(ctx, a, col = '#fff') { if (a <= 0) return; ctx.save(); screen(ctx); ctx.globalAlpha = clamp(a); ctx.fillStyle = col; ctx.fillRect(0, 0, W, H); ctx.restore(); }
+function sparkle(ctx, x, y, r, a = 1) { if (a <= 0 || r <= 0) return; ctx.save(); ctx.globalAlpha *= a; ctx.beginPath(); ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r); ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+function puff(ctx, x, y, r, a = 1, col = '#f3efe6', seed = 3) { if (a <= 0) return; const R = rng(seed); ctx.save(); ctx.globalAlpha *= a; ctx.beginPath(); for (let i = 0; i < 6; i++) { const an = R() * TAU, d = r * (.3 + R() * .5), br = r * (.35 + R() * .3), bx = x + Math.cos(an) * d, by = y + Math.sin(an) * d * .7; ctx.moveTo(bx + br, by); ctx.arc(bx, by, br, 0, TAU); } ctx.fillStyle = col; ctx.fill(); ctx.restore(); }
+function sweat(ctx, x, y, s, a = 1) { ctx.save(); ctx.globalAlpha *= a; ctx.beginPath(); ctx.moveTo(x, y - s); ctx.quadraticCurveTo(x + s * .7, y, x, y + s * .55); ctx.quadraticCurveTo(x - s * .7, y, x, y - s); fs(ctx, '#8fd8ff', 0); circle(ctx, x - s * .12, y + s * .05, s * .14); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore(); }
+function speedLines(ctx, t, a = 1, cx = 540, cy = 900) { if (a <= 0) return; ctx.save(); screen(ctx); ctx.globalAlpha = a * .5; const R = rng(Math.floor(t * 20)); for (let i = 0; i < 40; i++) { const an = R() * TAU, r0 = 520 + R() * 300; line(ctx, cx + Math.cos(an) * r0, cy + Math.sin(an) * r0, cx + Math.cos(an) * 1500, cy + Math.sin(an) * 1500, 3 + R() * 8, '#fff'); } ctx.restore(); }
+function motionLines(ctx, x, y, dir = -1, len = 140, n = 3, col = 'rgba(255,255,255,.8)') { for (let i = 0; i < n; i++) line(ctx, x, y + (i - (n - 1) / 2) * 34, x + dir * (len - i * 25), y + (i - (n - 1) / 2) * 34, 9, col); }
+// ---------- waktu: kalimat & kata ----------
+const TM = { sent: [], words: [], dur: 10, env: null, hop: .02, thr: 1 };
+const wWeight = w => .11 + .052 * Math.max(1, w.replace(/[^\p{L}\p{N}]/gu, '').length);
+function sentWords(i) { return REEL.script[i].trim().split(/\s+/); }
+function estTiming() {
+  let t = .3; TM.sent = []; TM.words = []; TM.env = null;
+  REEL.script.forEach((str, si) => { const ws = sentWords(si), S = { s: t, words: [] }; ws.forEach(w => { const d = wWeight(w) * (REEL.speed || 1); const wd = { w, s: t, e: t + d, si }; S.words.push(wd); TM.words.push(wd); t += d; if (/[,;:]$/.test(w)) t += .2; }); S.e = t; TM.sent.push(S); t += .4; });
+  TM.dur = t + .6;
+}
+function T(si, wi = 0) { const S = TM.sent[si]; if (!S) return TM.dur; const n = S.words.length; wi = wi < 0 ? n + wi : wi; return S.words[clamp(wi, 0, n - 1)].s; }
+function TE(si, wi = -1) { const S = TM.sent[si]; if (!S) return TM.dur; const n = S.words.length; wi = wi < 0 ? n + wi : wi; return S.words[clamp(wi, 0, n - 1)].e; }
+function voLevel(t) {
+  if (TM.env) { const i = Math.floor(t / TM.hop); return clamp(((TM.env[i] || 0) - TM.thr) / (TM.thr * 5)); }
+  const w = TM.words.find(w => t >= w.s && t < w.e); return w ? .35 + .5 * Math.abs(Math.sin((t - w.s) * 16)) : 0;
+}
+function analyzeVO(abuf) {
+  const sr = abuf.sampleRate, n0 = abuf.length, chs = abuf.numberOfChannels, mono = new Float32Array(n0);
+  for (let c = 0; c < chs; c++) { const d = abuf.getChannelData(c); for (let i = 0; i < n0; i++) mono[i] += d[i] / chs; }
+  const hopS = Math.round(sr * .02), env = (data) => { const n = Math.floor(data.length / hopS), e = new Float32Array(n); for (let i = 0; i < n; i++) { let s = 0; for (let j = i * hopS; j < (i + 1) * hopS; j++) s += data[j] * data[j]; e[i] = Math.sqrt(s / hopS); } return e; };
+  let E = env(mono); const sorted = Array.from(E).sort((a, b) => a - b), thr = Math.max(.006, sorted[Math.floor(sorted.length * .95)] * .14);
+  const regions = (E) => { const r = []; let st = -1; for (let i = 0; i <= E.length; i++) { const v = i < E.length && E[i] > thr; if (v && st < 0) st = i; if (!v && st >= 0) { r.push([st * .02, i * .02]); st = -1; } } const m = []; r.forEach(x => { if (m.length && x[0] - m[m.length - 1][1] < .12) m[m.length - 1][1] = x[1]; else m.push(x); }); return m.filter(x => x[1] - x[0] > .05); };
+  let R = regions(E); if (!R.length) throw new Error('Suara tidak terdeteksi');
+  const a = Math.max(0, R[0][0] - .12), b = Math.min(n0 / sr, R[R.length - 1][1] + .3), i0 = Math.floor(a * sr), i1 = Math.floor(b * sr);
+  const outB = new AudioBuffer({ length: i1 - i0, numberOfChannels: chs, sampleRate: sr }); for (let c = 0; c < chs; c++) outB.copyToChannel(abuf.getChannelData(c).slice(i0, i1), c);
+  E = env(mono.slice(i0, i1)); R = regions(E);
+  return { buf: outB, env: E, thr, regs: R, cut: a };
+}
+function alignVO(A, known) {
+  const regs = A.regs, N = REEL.script.length, SW = REEL.script.map((_, i) => sentWords(i).reduce((s, w) => s + wWeight(w), 0)), tot = SW.reduce((a, b) => a + b, 0);
+  const S0 = regs[0][0], S1 = regs[regs.length - 1][1], gaps = []; for (let i = 0; i < regs.length - 1; i++) gaps.push({ a: regs[i][1], b: regs[i + 1][0] });
+  const M = N - 1, exp = []; let c = 0; for (let k = 0; k < M; k++) { c += SW[k]; exp.push(S0 + (S1 - S0) * c / tot); }
+  let B = [];
+  if (known) B = known.slice(0, M).map((k, i) => ({ a: k[1] - A.cut, b: known[i + 1][0] - A.cut }));
+  else if (M > 0 && gaps.length >= M) {
+    const G = gaps.length, sc = (k, g) => (gaps[g].b - gaps[g].a) * 4 - Math.abs((gaps[g].a + gaps[g].b) / 2 - exp[k]);
+    const dp = [], bk = []; for (let k = 0; k < M; k++) { dp.push(new Array(G).fill(-1e9)); bk.push(new Array(G).fill(-1)); let best = -1e9, bi = -1; for (let g = 0; g < G; g++) { if (k === 0) dp[k][g] = sc(k, g); else { if (g - 1 >= 0 && dp[k - 1][g - 1] > best) { best = dp[k - 1][g - 1]; bi = g - 1; } if (bi >= 0) { dp[k][g] = best + sc(k, g); bk[k][g] = bi; } } } }
+    let g = dp[M - 1].indexOf(Math.max(...dp[M - 1])); for (let k = M - 1; k >= 0; k--) { B[k] = gaps[g]; g = bk[k][g]; }
+  } else B = exp.map(x => ({ a: x, b: x }));
+  TM.sent = []; TM.words = [];
+  for (let k = 0; k < N; k++) {
+    const s0 = k ? B[k - 1].b : (known ? Math.max(0, known[0][0] - A.cut) : S0), s1 = k < M ? B[k].a : S1, segs = regs.map(r => [Math.max(r[0], s0), Math.min(r[1], s1)]).filter(r => r[1] - r[0] > .01);
+    if (!segs.length) segs.push([s0, Math.max(s1, s0 + .2)]);
+    const V = segs.reduce((a, r) => a + r[1] - r[0], 0), map = v => { for (const r of segs) { const L = r[1] - r[0]; if (v <= L) return r[0] + v; v -= L; } return segs[segs.length - 1][1]; };
+    const ws = sentWords(k), S = { s: s0, e: s1, words: [] }; let acc = 0;
+    ws.forEach(w => { const st = map(acc / SW[k] * V); acc += wWeight(w); const wd = { w, s: st, e: map(acc / SW[k] * V), si: k }; S.words.push(wd); TM.words.push(wd); });
+    TM.sent.push(S);
+  }
+  TM.env = A.env; TM.thr = A.thr; TM.dur = Math.max(A.buf.duration, S1) + .5;
+}
+// ---------- teks layar (caption) ----------
+let CH = [];
+const capText = s => s.toLowerCase().replace(/[-–—]/g, ' ').replace(/[^\p{L}\p{N}% ]/gu, '').replace(/\s+/g, ' ').trim();
+function buildChunks() {
+  CH = []; let cur = null;
+  TM.words.forEach((w, i) => { const prev = TM.words[i - 1]; const brk = !cur || cur.n >= 2 || (cur.text + ' ' + w.w).length > 13 || /[.,?!;:]$/.test(prev ? prev.w : '') || (prev && prev.si !== w.si); if (brk) { cur = { n: 1, text: w.w, s: w.s, e: w.e }; CH.push(cur); } else { cur.n++; cur.text += ' ' + w.w; cur.e = w.e; } });
+  CH.forEach((c, i) => { const nx = CH[i + 1]; c.e = nx && nx.s - c.e < .5 ? nx.s : c.e + .25; let tx = capText(c.text); for (const [k, v] of Object.entries(REEL.captions || {})) tx = tx.replace(k.toLowerCase(), v); c.tx = tx; });
+}
+function drawCaption(ctx, t) {
+  if (REEL.captionsOff) return; const c = CH.find(c => t >= c.s && t < c.e); if (!c || !c.tx) return;
+  const sc = .82 + .18 * backOut(clamp((t - c.s) / .1)); ctx.save(); screen(ctx); ctx.translate(540, 1345); ctx.scale(sc, sc);
+  ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 5; text(ctx, c.tx, 0, 0, 74, '#fff', '#111', 14, 800); ctx.shadowColor = 'transparent'; text(ctx, c.tx, 0, 0, 74, '#fff', '#111', 0, 800); ctx.restore();
+}
+// ---------- adegan & kompositor ----------
+const SCENES = [], SFXQ = [];
+function scene(o) { SCENES.push(o); }
+function sfx(type, si, wi = 0, off = 0, gain = 1) { SFXQ.push({ type, si, wi, off, gain }); }
+let SP = [];
+function spans() { const st = SCENES.map((s, i) => i === 0 ? 0 : T(s.s, s.w || 0) + (s.off || 0)); SP = st.map((s, i) => [s, i < st.length - 1 ? Math.max(s + .1, st[i + 1]) : TM.dur]); }
+let VIG = null, GRAIN = null;
+function renderFrame(t) {
+  let i = SP.findIndex(p => t >= p[0] && t < p[1]); if (i < 0) i = SP.length - 1;
+  const sc = SCENES[i], [st, en] = SP[i], WT = .22, isZ = s => !!s && (s.tr || 'zoom') === 'zoom'; let zs = 1, blur = 0, fl = 0;
+  if (i < SCENES.length - 1 && isZ(sc) && t > en - WT) { const p = easeIn((t - (en - WT)) / WT); zs = 1 + p * .45; blur = p; }
+  const pv = SCENES[i - 1]; if (isZ(pv) && t < st + WT) { const p = 1 - easeOut((t - st) / WT); zs = 1 + p * .3; blur = p; }
+  if (pv && pv.tr === 'flash') fl = 1 - clamp((t - st) / .3);
+  bctx.setTransform(1, 0, 0, 1, 0, 0); bctx.globalAlpha = 1; bctx.filter = 'none'; bctx.fillStyle = '#000'; bctx.fillRect(0, 0, buf.width, buf.height);
+  bctx.save(); try { sc.draw(bctx, t - st, t, en - st); } catch (e) { console.error(e); } bctx.restore();
+  out.setTransform(1, 0, 0, 1, 0, 0); out.fillStyle = '#000'; out.fillRect(0, 0, cv.width, cv.height);
+  const n = blur > .05 ? 6 : 1, cx = cv.width / 2, cy = cv.height * .47;
+  for (let k = 0; k < n; k++) { const z = zs * (1 + (n > 1 ? k / (n - 1) * .09 * blur : 0)); out.globalAlpha = 1 / (k + 1); out.setTransform(z, 0, 0, z, cx - cx * z, cy - cy * z); out.drawImage(buf, 0, 0); }
+  out.setTransform(1, 0, 0, 1, 0, 0);
+  out.globalAlpha = 1;
+  if (!VIG || VIG.k !== K) { const g = out.createRadialGradient(540 * K, 900 * K, 500 * K, 540 * K, 960 * K, 1250 * K); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(10,5,20,.22)'); VIG = { k: K, g }; }
+  out.fillStyle = VIG.g; out.fillRect(0, 0, cv.width, cv.height);
+  out.save(); out.globalCompositeOperation = 'soft-light'; const gl = out.createLinearGradient(0, 0, cv.width, cv.height); gl.addColorStop(0, 'rgba(255,214,150,.35)'); gl.addColorStop(1, 'rgba(120,160,255,.3)'); out.fillStyle = gl; out.fillRect(0, 0, cv.width, cv.height); out.restore();
+  if (!GRAIN) { GRAIN = document.createElement('canvas'); GRAIN.width = GRAIN.height = 160; const gc = GRAIN.getContext('2d'), id = gc.createImageData(160, 160); for (let i = 0; i < id.data.length; i += 4) { const v = Math.random() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 255; } gc.putImageData(id, 0, 0); }
+  out.save(); out.globalAlpha = .05; out.globalCompositeOperation = 'overlay'; out.fillStyle = out.createPattern(GRAIN, 'repeat'); out.translate(-((t * 997) % 160 | 0), -((t * 631) % 160 | 0)); out.fillRect(0, 0, cv.width + 160, cv.height + 160); out.restore();
+  flash(out, fl * .8);
+  drawCaption(out, t);
+}
+// ---------- audio: efek suara disintesis (tanpa musik latar) ----------
+let actx = null, master = null, recDest = null, VO = null, FX = null, srcs = [];
+function ensureAudio() { if (actx) return; actx = new (window.AudioContext || window.webkitAudioContext)(); master = actx.createGain(); master.connect(actx.destination); recDest = actx.createMediaStreamDestination(); master.connect(recDest); }
+function noiseBuf(oc, d = 1.5) { const b = oc.createBuffer(1, Math.ceil(oc.sampleRate * d), oc.sampleRate), x = b.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1; return b; }
+const SFXLIB = {
+  whoosh(oc, d, t, g) { const n = oc.createBufferSource(); n.buffer = noiseBuf(oc, .6); const f = oc.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.1; f.frequency.setValueAtTime(350, t); f.frequency.exponentialRampToValueAtTime(2400, t + .2); f.frequency.exponentialRampToValueAtTime(700, t + .45); const e = oc.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(.9 * g, t + .17); e.gain.exponentialRampToValueAtTime(.001, t + .5); n.connect(f).connect(e).connect(d); n.start(t); n.stop(t + .55); },
+  swish(oc, d, t, g) { const n = oc.createBufferSource(); n.buffer = noiseBuf(oc, .3); const f = oc.createBiquadFilter(); f.type = 'highpass'; f.frequency.setValueAtTime(1500, t); f.frequency.linearRampToValueAtTime(4000, t + .18); const e = oc.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(.6 * g, t + .06); e.gain.exponentialRampToValueAtTime(.001, t + .24); n.connect(f).connect(e).connect(d); n.start(t); n.stop(t + .3); },
+  thud(oc, d, t, g) { const o = oc.createOscillator(); o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + .25); const e = oc.createGain(); e.gain.setValueAtTime(1.1 * g, t); e.gain.exponentialRampToValueAtTime(.001, t + .35); o.connect(e).connect(d); o.start(t); o.stop(t + .4); SFXLIB.tap(oc, d, t, g * .6); },
+  impact(oc, d, t, g) { SFXLIB.thud(oc, d, t, g * 1.2); const n = oc.createBufferSource(); n.buffer = noiseBuf(oc, .5); const f = oc.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400; const e = oc.createGain(); e.gain.setValueAtTime(.8 * g, t); e.gain.exponentialRampToValueAtTime(.001, t + .4); n.connect(f).connect(e).connect(d); n.start(t); n.stop(t + .45); },
+  tap(oc, d, t, g) { const n = oc.createBufferSource(); n.buffer = noiseBuf(oc, .08); const f = oc.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1800; const e = oc.createGain(); e.gain.setValueAtTime(.7 * g, t); e.gain.exponentialRampToValueAtTime(.001, t + .06); n.connect(f).connect(e).connect(d); n.start(t); n.stop(t + .08); },
+  ding(oc, d, t, g) { [[1568, .5], [3136, .18], [2350, .12]].forEach(([fr, a]) => { const o = oc.createOscillator(); o.type = 'sine'; o.frequency.value = fr; const e = oc.createGain(); e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(a * g, t + .005); e.gain.exponentialRampToValueAtTime(.001, t + 1.3); o.connect(e).connect(d); o.start(t); o.stop(t + 1.4); }); },
+  sparkle(oc, d, t, g) { [2637, 3136, 3951, 4699].forEach((fr, i) => { const o = oc.createOscillator(); o.frequency.value = fr; const e = oc.createGain(), tt = t + i * .06; e.gain.setValueAtTime(0, tt); e.gain.linearRampToValueAtTime(.18 * g, tt + .004); e.gain.exponentialRampToValueAtTime(.001, tt + .35); o.connect(e).connect(d); o.start(tt); o.stop(tt + .4); }); },
+  rise(oc, d, t, g) { const n = oc.createBufferSource(); n.buffer = noiseBuf(oc, 1.2); const f = oc.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2; f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(3500, t + 1); const e = oc.createGain(); e.gain.setValueAtTime(.001, t); e.gain.exponentialRampToValueAtTime(.7 * g, t + .95); e.gain.exponentialRampToValueAtTime(.001, t + 1.1); n.connect(f).connect(e).connect(d); n.start(t); n.stop(t + 1.15); },
+  step(oc, d, t, g) { const o = oc.createOscillator(); o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(50, t + .08); const e = oc.createGain(); e.gain.setValueAtTime(.5 * g, t); e.gain.exponentialRampToValueAtTime(.001, t + .12); o.connect(e).connect(d); o.start(t); o.stop(t + .14); },
+  cash(oc, d, t, g) { SFXLIB.ding(oc, d, t + .08, g * .7); SFXLIB.tap(oc, d, t, g); SFXLIB.tap(oc, d, t + .05, g); },
+  buzz(oc, d, t, g) { const o = oc.createOscillator(); o.type = 'square'; o.frequency.value = 110; const f = oc.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700; const e = oc.createGain(); e.gain.setValueAtTime(.25 * g, t); e.gain.setValueAtTime(.25 * g, t + .32); e.gain.exponentialRampToValueAtTime(.001, t + .4); o.connect(f).connect(e).connect(d); o.start(t); o.stop(t + .42); },
+};
+async function buildFX() {
+  const sr = 44100, oc = new OfflineAudioContext(2, Math.ceil((TM.dur + .5) * sr), sr);
+  const bus = oc.createGain(); bus.gain.value = REEL.sfxVol ?? .6; bus.connect(oc.destination);
+  SP.forEach((p, i) => { if (i > 0 && (SCENES[i - 1].tr || 'zoom') === 'zoom') SFXLIB.whoosh(oc, bus, Math.max(0, p[0] - .2), .8); });
+  SFXQ.forEach(q => { const t = (typeof q.si === 'number' ? T(q.si, q.wi) : q.wi) + q.off; if (SFXLIB[q.type] && t >= 0) SFXLIB[q.type](oc, bus, t, q.gain); });
+  return await oc.startRendering();
+}
+// ---------- pemutar, suara narasi, rekam video ----------
+let playing = false, t0 = 0, tNow = 0, rec = null, recording = false;
+const $ = id => document.getElementById(id), status = m => { $('status').textContent = m; };
+function stopSources() { srcs.forEach(s => { try { s.stop(); } catch (e) { } }); srcs = []; }
+async function play() {
+  ensureAudio(); await actx.resume(); if (!FX) { status('Menyiapkan efek suara…'); FX = await buildFX(); }
+  if (tNow >= TM.dur - .05) tNow = 0;
+  const when = actx.currentTime + .08; t0 = when - tNow;
+  for (const b of [FX, VO]) if (b) { const s = actx.createBufferSource(); s.buffer = b; s.connect(master); s.start(when, tNow); srcs.push(s); }
+  playing = true; $('bPlay').textContent = '⏸ Jeda'; status(recording ? '⏺ Merekam video… jangan tutup halaman.' : VO ? 'Memutar…' : 'Memutar tanpa suara narasi (pakai 🎙 atau 📁).');
+}
+function pause() { playing = false; stopSources(); $('bPlay').textContent = '▶ Putar'; }
+function onEnd() { pause(); tNow = TM.dur; if (recording) { recording = false; setTimeout(() => rec && rec.state !== 'inactive' && rec.stop(), 350); } else status('Selesai. Ketuk ⏺ Rekam video untuk menyimpan MP4/WebM.'); }
+let wake = null;
+async function recordVideo() {
+  if (recording) return; if (!window.MediaRecorder || !cv.captureStream) { status('Browser ini tidak bisa merekam. Buka file di Google Chrome.'); return; }
+  ensureAudio(); await actx.resume(); if (!FX) { status('Menyiapkan efek suara…'); FX = await buildFX(); }
+  pause(); tNow = 0;
+  const ms = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...recDest.stream.getAudioTracks()]);
+  const mime = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m)) || '';
+  const chunks = []; rec = new MediaRecorder(ms, mime ? { mimeType: mime, videoBitsPerSecond: K > .9 ? 12e6 : 8e6 } : {});
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = () => { if (wake) { wake.release(); wake = null; } const type = rec.mimeType || mime || 'video/webm', blob = new Blob(chunks, { type }), ext = type.includes('mp4') ? 'mp4' : 'webm', name = (REEL.file || 'video') + '.' + ext, url = URL.createObjectURL(blob);
+    $('vid').src = url; $('dl').href = url; $('dl').download = name; $('out').style.display = 'flex'; window._file = new File([blob], name, { type });
+    status(`Video siap (${ext.toUpperCase()}, ${(blob.size / 1e6).toFixed(1)} MB). Ketuk ⬇ Simpan video.`); };
+  rec.start(250); recording = true; try { wake = navigator.wakeLock && await navigator.wakeLock.request('screen'); } catch (e) { } await play();
+}
+async function setVoice(arrayBuf) {
+  ensureAudio(); status('Membaca suara narasi…');
+  try { const ab = await actx.decodeAudioData(arrayBuf); const A = analyzeVO(ab); VO = A.buf; alignVO(A); buildChunks(); spans(); FX = null; tNow = 0;
+    status(`Suara dipakai: ${VO.duration.toFixed(1)} dtk, ${TM.sent.length} kalimat. Ketuk ▶ Putar untuk cek, lalu ⏺ Rekam video.`); }
+  catch (e) { status('Gagal membaca suara: ' + e.message); }
+}
+async function loadEmbedded() {
+  try { status('Memuat suara narasi…'); const bin = atob(VO_B64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); await setVoice(u8.buffer); }
+  catch (e) { status('Suara tertanam gagal dimuat. Pakai 📁 Pakai file suara.'); }
+}
+let micRec = null;
+async function startMic() {
+  try { const st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); const ch = []; micRec = new MediaRecorder(st);
+    micRec.ondataavailable = e => e.data.size && ch.push(e.data);
+    micRec.onstop = async () => { st.getTracks().forEach(t => t.stop()); $('prompter').style.display = 'none'; const b = new Blob(ch, { type: micRec.mimeType }); await setVoice(await b.arrayBuffer()); };
+    $('ptext').innerHTML = REEL.script.map(s => `<p>${s}</p>`).join(''); $('prompter').style.display = 'block'; micRec.start(); }
+  catch (e) { status('Mikrofon tidak bisa dipakai di sini. Buka file ini di Chrome, atau pakai 📁 file suara.'); }
+}
+let lastTick = 0;
+function tick() {
+  lastTick = performance.now();
+  if (playing) { tNow = actx.currentTime - t0; if (tNow >= TM.dur) onEnd(); }
+  renderFrame(Math.min(tNow, TM.dur - .001)); $('scrub').value = Math.round(tNow / TM.dur * 1000);
+}
+function loop() { tick(); requestAnimationFrame(loop); }
+setInterval(() => { if (performance.now() - lastTick > 120) tick(); }, 40);
+function START() {
+  $('ttl').textContent = REEL.title || ''; document.title = REEL.title || 'Video';
+  setRes(720 / 1080); estTiming(); buildChunks(); spans();
+  $('bPlay').onclick = () => playing ? pause() : play();
+  $('bRec').onclick = recordVideo;
+  $('bMic').onclick = startMic; $('bStop').onclick = () => micRec && micRec.state !== 'inactive' && micRec.stop();
+  $('fVo').onchange = async e => { const f = e.target.files[0]; if (f) await setVoice(await f.arrayBuffer()); };
+  $('bHd').onclick = () => { setRes(K > .9 ? 720 / 1080 : 1); $('bHd').textContent = K > .9 ? 'Kualitas: 1080p' : 'Kualitas: 720p'; };
+  $('scrub').oninput = e => { if (playing) pause(); tNow = e.target.value / 1000 * TM.dur; };
+  $('bShare').onclick = async () => { try { if (window._file && navigator.canShare && navigator.canShare({ files: [window._file] })) await navigator.share({ files: [window._file], title: REEL.title }); else status('Bagikan tidak didukung, pakai ⬇ Simpan video.'); } catch (e) { } };
+  const go = () => requestAnimationFrame(loop);
+  (document.fonts && document.fonts.load ? Promise.race([document.fonts.load('800 74px Poppins'), new Promise(r => setTimeout(r, 2500))]) : Promise.resolve()).then(go, go);
+  window.renderAt = t => renderFrame(t);
+  if (typeof VO_B64 === 'string' && VO_B64.length > 1000) loadEmbedded();
+  else status(`Belum ada suara narasi. Ketuk 🎙 Rekam suara saya atau 📁 Pakai file suara (perkiraan durasi ${Math.round(TM.dur)} dtk).`);
+}
+// ===================== AKHIR ENGINE =====================
+
+// ===================== MODUL KARAKTER v4 — SALIN PERSIS, JANGAN DIUBAH =====================
+// Karakter utama = "stickman": maskot kartun bergaya ilustrasi 2D dengan shading lembut, digambar dengan kode
+// (tidak perlu unggah gambar): kepala bulat besar berwajah putih polos (mata oval hitam, alis hitam, senyum tipis,
+// tanpa hidung), topi baseball kuning berlidah melengkung, hoodie kuning (tudung, tali, kantong depan),
+// celana jogger abu-abu gelap, sneakers putih bergaris hitam, tangan putih tanpa jari, outline hitam tebal.
+// Semua sendi (bahu, siku, pinggul, lutut, leher) bergerak mengikuti REEL.mood dan suara.
+const CHAR = { ok: true, rig: true };
+function CHAR_LOAD() { return Promise.resolve(); }
+const STRONG_MOODS = ['shock', 'wow', 'scared', 'laugh', 'cheer', 'angry'];
+const PAL_SZ = { ink: '#151521', face: '#ffffff', glove: '#ffffff', cap: '#ffd21f', cap2: '#f0a500', hoodie: '#ffd21f', hoodie2: '#eeaa00', hoodie3: '#ffe66e', pants: '#4b4f5a', pants2: '#363a44', shoe: '#ffffff', shoe2: '#d9deea', cord: '#fffbe6', hair: '#151521', bow: '#ff5c8a', tuft: '#cfd2da' };
+// figuran siap pakai: drawChar(ctx, { ...CAST.RINA, x, y, s, t, mood: 'happy', talk: false })
+const CAST = {
+  RINA: { cap: false, hair: 'pony', pal: { bow: '#ff5c8a', hoodie: '#ff8fb1', hoodie2: '#e0668f', hoodie3: '#ffc2d6' } },
+  BUDI: { pal: { cap: '#3b82f6', cap2: '#1e5bc6', hoodie: '#4f9bff', hoodie2: '#2f6fd6', hoodie3: '#8cbfff' } },
+  PAK: { cap: false, hair: 'tuft', glasses: true, mustache: true, pal: { hoodie: '#9aa3b5', hoodie2: '#737c8f', hoodie3: '#c3cad8', pants: '#5a4a3a', pants2: '#43362a' } },
+};
+let _ML = null, _MLk = '';
+function moodList() {
+  const k = TM.sent.length + ':' + (TM.sent[0] ? TM.sent[0].s : 0) + ':' + TM.dur; if (_ML && _MLk === k) return _ML;
+  const M = REEL.mood || [], L = [];
+  for (let si = 0; si < TM.sent.length; si++) { const m = M[si]; if (m == null) continue; const e = typeof m === 'string' ? { 0: m } : m; Object.keys(e).map(Number).sort((a, b) => a - b).forEach(k => L.push([T(si, k), e[k]])); }
+  _ML = L; _MLk = k; return L;
+}
+function moodAt(t) {
+  let cur = 'neutral', since = -9, prev = 'neutral';
+  for (const [st, m] of moodList()) { if (st > t) break; if (m !== cur) { prev = cur; cur = m; since = st; } }
+  return { m: cur, since: t - since, prev };
+}
+const D2R = Math.PI / 180;
+// ---------- pose per mood (derajat; positif = lengan/kaki ke luar dan ke atas; lengan bawah > 180 = melipat ke dalam) ----------
+function moodPose(m, t, lvl) {
+  const s = Math.sin, beat = lvl * 16 * (.6 + .4 * s(t * 7)), P = { uaL: 3 * s(t * 1.3), faL: 5 + 4 * s(t * 1.1), uaR: 3 * s(t * 1.2 + 1), faR: 5 + 4 * s(t * 1.4 + 2), head: 3 * s(t * 1.2) + lvl * 3 * s(t * 9), torso: 1.2 * s(t * 1.1), breath: .01 * s(t * 2.4) };
+  const add = o => { for (const k in o) P[k] = (P[k] || 0) + o[k]; };
+  switch (m) {
+    case 'explain': add({ uaR: 28, faR: 70 + beat * 1.4, uaL: 6, faL: 10 + beat * .3, head: 4 * s(t * 2) }); break;
+    case 'happy': case 'smile': case 'grin': case 'smug': add({ uaL: 24 + 8 * s(t * 3), faL: 48, uaR: 24 - 8 * s(t * 3), faR: 48, head: 6 * s(t * 3), torso: 2.5 * s(t * 3) }); break;
+    case 'laugh': add({ uaL: 14, faL: 30 + 12 * s(t * 16), uaR: 14, faR: 30 + 12 * s(t * 16 + 1), head: -8 + 6 * s(t * 16), torso: 3 * s(t * 16) }); break;
+    case 'cheer': add({ uaL: 128 + 12 * s(t * 8), faL: -12, uaR: 128 + 12 * s(t * 8 + 2), faR: -12, head: 5 * s(t * 8) }); break;
+    case 'shock': case 'wow': case 'scared': add({ uaL: 58, faL: 82, uaR: 58, faR: 82, head: -5 }); break;
+    case 'think': add({ uaR: 22, faR: 158, uaL: 10, faL: 60, head: 10 + 3 * s(t * 1.6), torso: 2 }); break;
+    case 'sad': add({ uaL: -3, faL: -6, uaR: -3, faR: -6, head: 14 + 2 * s(t * .9), torso: -3, breath: -.02 }); break;
+    case 'worried': add({ uaL: 14, faL: 196 + 5 * s(t * 30), uaR: 14, faR: 196 + 5 * s(t * 30 + 1), head: -4 + 2 * s(t * 20) }); break;
+    case 'angry': add({ uaL: 40, faL: -66, uaR: 40, faR: -66, head: 3 * s(t * 30), torso: 1.5 * s(t * 28) }); break;
+    default: add({ uaR: beat * .4, faR: beat });
+  }
+  return P;
+}
+// e = mata, b = [luar, dalam] geser alis (satuan 1/10 jari-jari kepala, negatif = naik), m = mulut
+const FACE2 = {
+  neutral: { e: 'open', b: [0, 0], m: 'smile' }, explain: { e: 'open', b: [-1, 0], m: 'smile' }, idle: { e: 'open', b: [0, 0], m: 'smile' },
+  happy: { e: 'happy', b: [-3, -3], m: 'grin' }, smile: { e: 'happy', b: [-2, -2], m: 'smile' }, grin: { e: 'happy', b: [-3, -3], m: 'grin' }, smug: { e: 'half', b: [-4, 2], m: 'smile' },
+  laugh: { e: 'closed', b: [-4, -4], m: 'laugh' }, cheer: { e: 'closed', b: [-4, -4], m: 'laugh' },
+  shock: { e: 'wide', b: [-6, -6], m: 'O' }, wow: { e: 'wide', b: [-6, -6], m: 'laugh' }, scared: { e: 'wide', b: [2, -6], m: 'teeth' },
+  think: { e: 'open', b: [-5, 2], m: 'hmm', look: [.7, -.7] }, sad: { e: 'sad', b: [3, -5], m: 'frown', look: [0, .7] },
+  worried: { e: 'open', b: [2, -6], m: 'wobble' }, angry: { e: 'angry', b: [-4, 5], m: 'teeth' },
+};
+function blendPose(a, b, u) { const o = {}; for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) o[k] = lerp(a[k] || 0, b[k] || 0, u); return o; }
+// ---------- kepala & wajah stickman (satuan: tinggi karakter = 1) ----------
+const SZ = { hip: -.29, neck: -.58, headR: .2, headUp: .19, ua: .12, fa: .105, th: .135, sh: .13, lw: .04 };
+// ---------- bagian tubuh kartun: celana, sepatu, hoodie, lengan, tangan (satuan: tinggi karakter = 1) ----------
+const BDY = {
+  tube(ctx, pts, w, fill, ink, cap = 'round') {
+    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = cap; ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.lineWidth = w + .028; ctx.strokeStyle = ink; ctx.stroke(); ctx.lineWidth = w; ctx.strokeStyle = fill; ctx.stroke(); ctx.restore();
+  },
+  band(ctx, a, b, w, fill, ink) { // manset rib: pita pendek bergaris tepi
+    ctx.save(); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]);
+    ctx.lineWidth = w + .02; ctx.strokeStyle = ink; ctx.stroke(); ctx.lineCap = 'butt'; ctx.lineWidth = w; ctx.strokeStyle = fill; ctx.stroke(); ctx.restore();
+  },
+  leg(ctx, hp, kn, ft, Pal) {
+    BDY.tube(ctx, [hp, kn, ft], .082, Pal.pants, Pal.ink);
+    ctx.save(); ctx.beginPath(); ctx.moveTo(hp[0], hp[1]); ctx.lineTo(kn[0], kn[1]); ctx.lineTo(ft[0], ft[1]); ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = .024; ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.translate(-.018, 0); ctx.stroke(); ctx.restore();
+    const c0 = [lerp(kn[0], ft[0], .62), lerp(kn[1], ft[1], .62)]; BDY.band(ctx, c0, ft, .098, Pal.pants2, Pal.ink);
+  },
+  shoe(ctx, ft, sd, Pal) {
+    ctx.save(); ctx.translate(ft[0], ft[1] - .004); ctx.scale(sd, 1); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-.052, -.046); ctx.quadraticCurveTo(-.062, .024, -.032, .03); ctx.lineTo(.066, .03); ctx.quadraticCurveTo(.108, .03, .108, -.002); ctx.quadraticCurveTo(.106, -.034, .056, -.04); ctx.quadraticCurveTo(.022, -.046, .006, -.058); ctx.lineTo(-.04, -.058); ctx.closePath();
+    const g = ctx.createLinearGradient(0, -.05, 0, .03); g.addColorStop(0, Pal.shoe); g.addColorStop(1, Pal.shoe2); ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = .016; ctx.strokeStyle = Pal.ink; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-.05, .022); ctx.lineTo(.092, .022); ctx.lineWidth = .016; ctx.strokeStyle = Pal.ink; ctx.stroke(); // sol
+    ctx.beginPath(); ctx.moveTo(-.034, -.024); ctx.quadraticCurveTo(.02, -.034, .05, -.004); ctx.lineWidth = .012; ctx.stroke(); // garis samping hitam
+    ctx.beginPath(); ctx.moveTo(.064, -.036); ctx.quadraticCurveTo(.07, -.01, .066, .018); ctx.lineWidth = .008; ctx.stroke(); // garis ujung
+    for (const q of [.012, .03]) { ctx.beginPath(); ctx.moveTo(q - .006, -.05); ctx.lineTo(q + .008, -.038); ctx.lineWidth = .007; ctx.stroke(); } // tali sepatu
+    ctx.restore();
+  },
+  torso(ctx, hip, neck, tor, Pal) {
+    const L = Math.hypot(neck[0] - hip[0], neck[1] - hip[1]), y0 = -L + .012, y1 = .036, ink = Pal.ink;
+    ctx.save(); ctx.translate(hip[0], hip[1]); ctx.rotate(tor); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    // tudung di belakang leher
+    ctx.beginPath(); ctx.ellipse(0, y0 - .004, .135, .075, 0, 0, TAU); ctx.fillStyle = Pal.hoodie2; ctx.fill(); ctx.lineWidth = .016; ctx.strokeStyle = ink; ctx.stroke();
+    // badan hoodie
+    const body = () => { ctx.beginPath(); ctx.moveTo(-.075, y0); ctx.quadraticCurveTo(-.135, y0, -.158, y0 + .07); ctx.quadraticCurveTo(-.176, (y0 + y1) / 2, -.158, y1 - .02); ctx.quadraticCurveTo(-.15, y1 + .01, -.12, y1 + .01); ctx.lineTo(.12, y1 + .01); ctx.quadraticCurveTo(.15, y1 + .01, .158, y1 - .02); ctx.quadraticCurveTo(.176, (y0 + y1) / 2, .158, y0 + .07); ctx.quadraticCurveTo(.135, y0, .075, y0); ctx.closePath(); };
+    body(); const g = ctx.createLinearGradient(-.17, 0, .17, 0); g.addColorStop(0, Pal.hoodie3); g.addColorStop(.35, Pal.hoodie); g.addColorStop(1, Pal.hoodie2); ctx.fillStyle = g; ctx.fill();
+    ctx.save(); body(); ctx.clip();
+    ctx.fillStyle = Pal.hoodie2; ctx.fillRect(-.2, y1 - .036, .4, .06); ctx.beginPath(); ctx.moveTo(-.2, y1 - .036); ctx.lineTo(.2, y1 - .036); ctx.lineWidth = .01; ctx.strokeStyle = ink; ctx.stroke(); // rib bawah
+    // kantong besar di depan (kanguru)
+    const py0 = y0 + .15, py1 = y1 - .046;
+    ctx.beginPath(); ctx.moveTo(-.088, py0); ctx.quadraticCurveTo(0, py0 - .016, .088, py0); ctx.lineTo(.118, py1); ctx.lineTo(-.118, py1); ctx.closePath(); ctx.fillStyle = Pal.hoodie; ctx.fill(); ctx.lineWidth = .013; ctx.strokeStyle = ink; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-.07, py0 + .012); ctx.lineTo(-.098, py1 - .008); ctx.lineWidth = .01; ctx.strokeStyle = Pal.hoodie2; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-.07, py0 + .008); ctx.quadraticCurveTo(0, py0 - .004, .07, py0 + .008); ctx.lineWidth = .009; ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.stroke();
+    ctx.restore();
+    body(); ctx.lineWidth = .016; ctx.strokeStyle = ink; ctx.stroke();
+    // bukaan tudung di depan leher + tali hoodie
+    ctx.beginPath(); ctx.moveTo(-.082, y0 - .004); ctx.quadraticCurveTo(0, y0 + .1, .082, y0 - .004); ctx.fillStyle = Pal.hoodie2; ctx.fill(); ctx.lineWidth = .014; ctx.strokeStyle = ink; ctx.stroke();
+    for (const sd of [-1, 1]) { const a = [sd * .038, y0 + .04], b = [sd * .046, y0 + .125]; BDY.band(ctx, a, b, .011, Pal.cord, ink); circle(ctx, b[0], b[1] + .004, .009); ctx.fillStyle = ink; ctx.fill(); }
+    ctx.restore();
+  },
+  arm(ctx, sh, el, hd, Pal) { // lengan hoodie panjang + manset rib di pergelangan
+    BDY.tube(ctx, [sh, el, hd], .074, Pal.hoodie, Pal.ink);
+    ctx.save(); ctx.beginPath(); ctx.moveTo(sh[0], sh[1]); ctx.lineTo(el[0], el[1]); ctx.lineCap = 'round'; ctx.lineWidth = .02; ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.translate(-.012, -.006); ctx.stroke(); ctx.restore();
+    const c0 = [lerp(el[0], hd[0], .66), lerp(el[1], hd[1], .66)], c1 = [lerp(el[0], hd[0], .94), lerp(el[1], hd[1], .94)]; BDY.band(ctx, c0, c1, .086, Pal.hoodie2, Pal.ink);
+  },
+  hand(ctx, hd, sd, Pal) { // tangan putih bulat tanpa jari
+    ctx.save(); ctx.translate(hd[0], hd[1]);
+    const g = ctx.createRadialGradient(-.012, -.014, .004, 0, 0, .05); g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#dfe3ee');
+    circle(ctx, 0, 0, .042); ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = .015; ctx.strokeStyle = Pal.ink; ctx.stroke(); ctx.restore();
+  },
+};
+function szFace(ctx, P, o, F, look, blink, lvl, t, mood) {
+  const r = SZ.headR, ink = P.ink;
+  ctx.save(); ctx.translate(0, r * .15); // wajah putih polos: tanpa pipi, tanpa hidung
+  // mata
+  for (const sd of [-1, 1]) {
+    const ex = sd * r * .36 + look[0] * r * .06, ey = -r * .04 + look[1] * r * .05, rx = r * .12, ry = r * .19;
+    ctx.save(); ctx.lineCap = 'round'; ctx.strokeStyle = ink; ctx.fillStyle = ink;
+    if (F.e === 'happy') { ctx.beginPath(); ctx.arc(sd * r * .36, r * .04, r * .14, Math.PI * 1.15, Math.PI * 1.85); ctx.lineWidth = r * .1; ctx.stroke(); }
+    else if (F.e === 'closed') { ctx.beginPath(); ctx.moveTo(sd * r * .36 - r * .15, -r * .06); ctx.lineTo(sd * r * .36 + r * .04 * sd, 0); ctx.lineTo(sd * r * .36 - r * .15 + r * .3, -r * .06); ctx.lineWidth = r * .09; ctx.lineJoin = 'round'; ctx.stroke(); }
+    else if (F.e === 'wide') { circle(ctx, sd * r * .36, -r * .04, r * .2); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = r * .07; ctx.stroke(); circle(ctx, ex, ey, r * .085); ctx.fillStyle = ink; ctx.fill(); }
+    else {
+      ellipse(ctx, ex, ey, rx, ry * (1 - blink * .92)); ctx.fill();
+      if (blink < .5) { circle(ctx, ex - rx * .35, ey - ry * .4, rx * .38); ctx.fillStyle = '#fff'; ctx.fill(); }
+      const lid = (pts) => { poly(ctx, pts); ctx.fillStyle = P.face; ctx.fill(); };
+      const x0 = sd * r * .36, top = -r * .04 - ry - r * .04;
+      if (F.e === 'half') lid([[x0 - r * .2, top], [x0 + r * .2, top], [x0 + r * .2, -r * .05], [x0 - r * .2, -r * .05]]);
+      if (F.e === 'angry') lid([[x0 - sd * r * .2, top], [x0 + sd * r * .22, top], [x0 + sd * r * .22, -r * .06]]);
+      if (F.e === 'sad') lid([[x0 + sd * r * .2, top], [x0 - sd * r * .22, top], [x0 - sd * r * .22, -r * .06]]);
+    }
+    // alis: luar dan dalam
+    const bo = F.b[0] * r * .1 - lvl * r * .04, bi = F.b[1] * r * .1 - lvl * r * .04, by = -r * .34, mn = -r * .3;
+    line(ctx, sd * r * .56, Math.max(by + bo, mn), sd * r * .18, Math.max(by + bi, mn), r * .08, ink);
+    ctx.restore();
+  }
+  if (o.glasses) { for (const sd of [-1, 1]) { circle(ctx, sd * r * .36, -r * .04, r * .26); ctx.lineWidth = r * .06; ctx.strokeStyle = ink; ctx.stroke(); } line(ctx, -r * .1, -r * .06, r * .1, -r * .06, r * .06, ink); }
+  // mulut
+  let m = F.m; if (lvl > .08 && !['O', 'teeth'].includes(m)) m = 'talk';
+  ctx.save(); ctx.translate(0, r * .4); const u = r / 100; ctx.scale(u, u); ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = ink; ctx.lineWidth = 9;
+  const inner = (path) => { path(); ctx.fillStyle = '#4a1530'; ctx.fill(); ctx.save(); path(); ctx.clip(); ctx.fillStyle = '#fff'; ctx.fillRect(-60, -30, 120, 12); ellipse(ctx, 0, 26, 22, 14); ctx.fillStyle = '#ef6f86'; ctx.fill(); ctx.restore(); path(); ctx.stroke(); };
+  if (m === 'smile') { ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(0, -26, 34, .6, Math.PI - .6); ctx.stroke(); ctx.lineWidth = 9; }
+  else if (m === 'grin' || m === 'laugh') { const k = m === 'laugh' ? 1.2 + .1 * Math.sin(t * 16) : 1; inner(() => { ctx.beginPath(); ctx.moveTo(-40 * k, -12); ctx.quadraticCurveTo(0, -4, 40 * k, -12); ctx.quadraticCurveTo(34 * k, 38 * k, 0, 40 * k); ctx.quadraticCurveTo(-34 * k, 38 * k, -40 * k, -12); ctx.closePath(); }); }
+  else if (m === 'talk') { const h = 6 + 26 * clamp(lvl); inner(() => ellipse(ctx, 0, 0, 26 + 6 * clamp(lvl), h)); }
+  else if (m === 'O') { const h = 22 + 4 * Math.sin(t * 8); inner(() => ellipse(ctx, 0, 4, 17, h)); }
+  else if (m === 'teeth') { const p = () => rrect(ctx, -38, -14, 76, 32, 12); p(); ctx.fillStyle = '#fff'; ctx.fill(); ctx.save(); p(); ctx.clip(); for (let i = -2; i <= 2; i++) line(ctx, i * 15, -18, i * 15, 22, 4, ink); line(ctx, -44, 2, 44, 2, 4, ink); ctx.restore(); p(); ctx.stroke(); }
+  else if (m === 'hmm') { ctx.beginPath(); ctx.moveTo(-22, 6); ctx.quadraticCurveTo(4, -8, 26, 2); ctx.stroke(); }
+  else if (m === 'frown') { ctx.beginPath(); ctx.arc(0, 30, 28, Math.PI + .7, -.7); ctx.stroke(); }
+  else if (m === 'wobble') { ctx.beginPath(); ctx.moveTo(-26, 2); for (let i = 1; i <= 6; i++) ctx.lineTo(-26 + i * 9, 2 + (i % 2 ? -6 : 4)); ctx.stroke(); }
+  else line(ctx, -20, 0, 20, 0, 9, ink);
+  ctx.restore();
+  if (o.mustache) { ctx.save(); ctx.translate(0, r * .26); ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-r * .25, -r * .12, -r * .4, r * .06); ctx.quadraticCurveTo(-r * .2, r * .02, 0, r * .06); ctx.quadraticCurveTo(r * .2, r * .02, r * .4, r * .06); ctx.quadraticCurveTo(r * .25, -r * .12, 0, 0); ctx.fillStyle = P.tuft; ctx.fill(); ctx.lineWidth = r * .035; ctx.strokeStyle = ink; ctx.stroke(); ctx.restore(); }
+  ctx.restore();
+}
+function szHead(ctx, P, o, F, look, blink, lvl, t, mood) {
+  const r = SZ.headR, ink = P.ink;
+  if (o.hair === 'pony') { ellipse(ctx, r * .95, -r * .55, r * .32, r * .5, .5); ctx.fillStyle = P.hair; ctx.fill(); }
+  circle(ctx, 0, 0, r); ctx.fillStyle = P.face; ctx.fill();
+  // shading lembut: bayangan kanan-bawah + kilau kiri-atas
+  ctx.save(); circle(ctx, 0, 0, r); ctx.clip();
+  const sg = ctx.createRadialGradient(-r * .35, -r * .3, r * .15, r * .1, r * .1, r * 1.25); sg.addColorStop(0, 'rgba(255,255,255,0)'); sg.addColorStop(.6, 'rgba(255,255,255,0)'); sg.addColorStop(1, 'rgba(110,115,170,.2)');
+  ctx.fillStyle = sg; ctx.fillRect(-r, -r, r * 2, r * 2);
+  if (mood === 'angry' || mood === 'sad') { const g = ctx.createLinearGradient(0, -r, 0, r); g.addColorStop(0, mood === 'angry' ? 'rgba(240,60,60,.35)' : 'rgba(80,110,230,.28)'); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(-r, -r, r * 2, r * 2); }
+  ctx.restore();
+  circle(ctx, 0, 0, r); ctx.lineWidth = SZ.lw * .9; ctx.strokeStyle = ink; ctx.stroke();
+  szFace(ctx, P, o, F, look, blink, lvl, t, mood);
+  if (o.hair === 'pony') { ctx.beginPath(); ctx.arc(0, 0, r, Math.PI * 1.08, Math.PI * 1.92); ctx.quadraticCurveTo(0, -r * .55, -r * .99, -r * .2); ctx.fillStyle = P.hair; ctx.fill(); circle(ctx, r * .62, -r * .9, r * .16); ctx.fillStyle = P.bow; ctx.fill(); }
+  if (o.hair === 'tuft') for (const sd of [-1, 1]) { ellipse(ctx, sd * r * .9, -r * .35, r * .2, r * .3, sd * .4); ctx.fillStyle = P.tuft; ctx.fill(); ctx.lineWidth = r * .04; ctx.strokeStyle = ink; ctx.stroke(); }
+  if (o.cap !== false) {
+    // topi baseball: kubah + lidah topi di depan yang melengkung ke bawah, tombol di puncak, jahitan panel
+    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    const lw = SZ.lw * .75;
+    // lidah topi (digambar dulu, kubah menimpa tepi atasnya)
+    ctx.beginPath(); ctx.moveTo(-r * 1.0, -r * .5); ctx.quadraticCurveTo(0, -r * .02, r * 1.0, -r * .5); ctx.quadraticCurveTo(0, -r * .62, -r * 1.0, -r * .5); ctx.closePath();
+    const bg = ctx.createLinearGradient(0, -r * .5, 0, -r * .2); bg.addColorStop(0, P.cap); bg.addColorStop(1, P.cap2); ctx.fillStyle = bg; ctx.fill(); ctx.lineWidth = lw * .8; ctx.strokeStyle = ink; ctx.stroke();
+    // kubah
+    ctx.beginPath(); ctx.ellipse(0, -r * .5, r * 1.04, r * .75, 0, Math.PI, 0); ctx.quadraticCurveTo(0, -r * .44, -r * 1.04, -r * .5); ctx.closePath();
+    const g = ctx.createLinearGradient(-r, -r * 1.25, r, -r * .4); g.addColorStop(0, '#ffe45e'); g.addColorStop(.45, P.cap); g.addColorStop(1, P.cap2); ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = ink; ctx.stroke();
+    // jahitan panel
+    ctx.lineWidth = lw * .3; ctx.strokeStyle = 'rgba(120,70,0,.45)';
+    ctx.beginPath(); ctx.moveTo(0, -r * 1.25); ctx.quadraticCurveTo(r * .02, -r * .85, 0, -r * .5); ctx.stroke();
+    for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(0, -r * 1.25); ctx.quadraticCurveTo(sd * r * .6, -r * 1.05, sd * r * .74, -r * .55); ctx.stroke(); }
+    // kilau lembut + tombol
+    ctx.beginPath(); ctx.ellipse(-r * .42, -r * .95, r * .3, r * .11, -.55, 0, TAU); ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fill();
+    circle(ctx, 0, -r * 1.25, r * .1); ctx.fillStyle = P.cap2; ctx.fill(); ctx.lineWidth = lw * .7; ctx.strokeStyle = ink; ctx.stroke();
+    ctx.restore();
+  }
+}
+// drawChar: x = tengah, y = telapak kaki, s = tinggi karakter (kaki sampai puncak topi) dalam piksel.
+// mood dikosongkan = otomatis dari REEL.mood. walk: true = berjalan (kaki & lengan berayun), look: [-1..1, -1..1] = arah lirikan.
+// pose: { uaL, faL, uaR, faR, thL, shL, thR, shR, head, torso } (derajat) ditambahkan ke pose mood.
+// Opsi gaya (figuran): pal: { ink, face, glove, cap, cap2, hoodie, hoodie2, hoodie3, pants, pants2, shoe, hair, bow, tuft }, cap: false, hair: 'pony'|'tuft', glasses: true, mustache: true.
+// Kembalian: { x, top, w, h, mood, face: [x, y] }.
+function drawChar(ctx, o = {}) {
+  const t = o.t ?? 0, s = o.s || 900, x = o.x ?? 540, y = o.y ?? 1760, fl = o.flip || 1, Pal = Object.assign({}, PAL_SZ, o.pal || {});
+  const md = o.mood ? { m: o.mood, since: o.since ?? 9, prev: o.mood } : moodAt(t), m = md.m, since = md.since, lvl = o.talk === false ? 0 : voLevel(t);
+  let rot = Math.sin(t * 1.3) * .012, dx = 0, air = (o.air || 0) + lvl * s * .006, sy = 1 + Math.sin(t * 2.4) * .008;
+  switch (m) {
+    case 'happy': case 'smile': case 'grin': case 'smug': air += Math.abs(Math.sin(t * 4)) * s * .012; break;
+    case 'laugh': air += Math.abs(Math.sin(t * 9)) * s * .025; break;
+    case 'cheer': { const b = Math.abs(Math.sin(t * 5.5)); air += b * s * .09; sy *= b < .15 ? .95 : 1.02; break; }
+    case 'worried': dx += Math.sin(t * 40) * s * .002; break;
+    case 'shock': case 'wow': case 'scared': dx += Math.sin(t * 50) * s * .005 * (1 - clamp(since / 1.2)); air += (1 - clamp(since / .5)) * s * .06; break;
+    case 'think': dx += Math.sin(t * 1.6) * s * .008; break;
+    case 'angry': dx += Math.sin(t * 45) * s * .004; break;
+  }
+  const k = 1 + .08 * Math.sin(clamp(since / .35) * Math.PI) + (o.scale ? o.scale - 1 : 0);
+  const u = ease(clamp(since / .3));
+  let P = since < .3 && md.prev !== m ? blendPose(moodPose(md.prev, t, lvl), moodPose(m, t, lvl), u) : moodPose(m, t, lvl);
+  if (o.walk) { const ph = t * 9, sw = Math.sin(ph); P.thL = (P.thL || 0) + 14 * sw; P.thR = (P.thR || 0) - 14 * sw; P.shL = (P.shL || 0) - 16 * Math.max(0, -sw); P.shR = (P.shR || 0) - 16 * Math.max(0, sw); P.uaL += 14 * sw; P.uaR -= 14 * sw; air += Math.abs(Math.cos(ph)) * s * .012; }
+  if (air > s * .02) { const q = clamp(air / (s * .1)); P.thL = (P.thL || 0) + 14 * q; P.thR = (P.thR || 0) + 14 * q; P.shL = (P.shL || 0) - 30 * q; P.shR = (P.shR || 0) - 30 * q; }
+  if (o.pose) for (const kk in o.pose) P[kk] = (P[kk] || 0) + o.pose[kk];
+  const F0 = FACE2[md.prev] || FACE2.neutral, F1 = FACE2[m] || FACE2.neutral, F = { ...F1, b: [lerp(F0.b[0], F1.b[0], u), lerp(F0.b[1], F1.b[1], u)] };
+  const sac = rng(Math.floor(t / 1.7) + 7), look = o.look || F.look || [(sac() - .5) * .7, (sac() - .5) * .4];
+  const bp = ((t * .29 + .37) % 1), blink = F.e === 'closed' ? 0 : bp < .045 ? Math.sin(bp / .045 * Math.PI) : 0;
+  // kerangka
+  const tor = (P.torso || 0) * D2R, hip = [0, SZ.hip], spine = (SZ.neck - SZ.hip) * (1 + (P.breath || 0));
+  const neck = [hip[0] - Math.sin(tor) * spine, hip[1] + Math.cos(tor) * spine], ha = tor + (P.head || 0) * D2R;
+  const head = [neck[0] - Math.sin(ha) * SZ.headUp, neck[1] - Math.cos(ha) * SZ.headUp];
+  const seg = (p, a, L, sd) => [p[0] + sd * Math.sin(a) * L, p[1] + Math.cos(a) * L];
+  const limb = (pts, w) => { ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.lineWidth = w; ctx.strokeStyle = Pal.ink; ctx.lineCap = ctx.lineJoin = 'round'; ctx.stroke(); };
+  ctx.save(); ctx.translate(x + dx, y); if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  if (o.shadow !== false) { const a = clamp(1 - air / (s * .4)); ellipse(ctx, 0, 0, s * .17 * (.7 + .3 * a), s * .024 * (.7 + .3 * a)); ctx.fillStyle = `rgba(30,25,60,${.1 + .14 * a})`; ctx.fill(); }
+  ctx.translate(0, -air); ctx.rotate(rot + (o.lean || 0)); ctx.scale(s * k * fl, s * k * sy);
+  // kaki: celana jogger abu-abu gelap (manset di pergelangan) + sneakers putih
+  rrect(ctx, -.1, hip[1] - .035, .2, .08, .04); ctx.fillStyle = Pal.pants; ctx.fill(); ctx.lineWidth = .014; ctx.strokeStyle = Pal.ink; ctx.stroke();
+  for (const [kk, sd] of [['L', -1], ['R', 1]]) {
+    const hp = [hip[0] + sd * .05, hip[1]], a1 = (4 + (P['th' + kk] || 0)) * D2R, kn = seg(hp, a1, SZ.th, sd), a2 = a1 + (P['sh' + kk] || 0) * D2R, ft = seg(kn, a2, SZ.sh, sd);
+    BDY.leg(ctx, hp, kn, ft, Pal); BDY.shoe(ctx, ft, sd, Pal);
+  }
+  // badan: hoodie kuning (tudung di belakang, tali, kantong besar)
+  BDY.torso(ctx, hip, neck, tor, Pal);
+  // kepala
+  ctx.save(); ctx.translate(head[0], head[1]); ctx.rotate(-ha); szHead(ctx, Pal, o, F, look, blink, lvl, t, m); if (o.acc) o.acc(ctx, 0, 0, SZ.headR); ctx.restore();
+  // tangan (di depan kepala, supaya pose berpikir/cemas terlihat)
+  const hands = {}, rc = Math.cos(tor), rs = Math.sin(tor);
+  for (const [kk, sd] of [['L', -1], ['R', 1]]) {
+    const ox = sd * .125, oy = .05, sh = [neck[0] + ox * rc - oy * rs, neck[1] + ox * rs + oy * rc];
+    const a1 = (8 + (P['ua' + kk] || 0)) * D2R + tor * sd * -1, el = seg(sh, a1, SZ.ua, sd), a2 = a1 + (P['fa' + kk] || 0) * D2R, hd = seg(el, a2, SZ.fa, sd);
+    BDY.arm(ctx, sh, el, hd, Pal); hands[kk] = hd;
+    if (o.hold && kk === (o.holdHand || 'R')) o.hold(ctx, hd[0], hd[1], a2 * sd);
+    BDY.hand(ctx, hd, sd, Pal);
+  }
+  ctx.restore();
+  const top = y - air - s * k, fx = x + dx + head[0] * s * k * fl, fy = y - air + head[1] * s * k;
+  if (o.fx !== false) moodFx(ctx, m, fx + s * .27 * fl * k, fy - s * .1 * k, s, t, since);
+  return { x: x + dx, top, w: s * .5 * k, h: s * k, mood: m, face: [fx, fy] };
+}
+function moodFx(ctx, m, hx, hy, s, t, since) {
+  const k = s / 900, a = popIn(since, 0, .3); if (a <= 0) return;
+  switch (m) {
+    case 'happy': case 'smile': case 'grin': sparkle(ctx, hx, hy + 40 * k, (22 + 8 * Math.sin(t * 6)) * k * a, .9); sparkle(ctx, hx - 100 * k, hy - 40 * k, (16 + 6 * Math.sin(t * 5 + 1)) * k * a, .8); break;
+    case 'laugh': case 'cheer': for (let i = 0; i < 4; i++) { const an = t * 2 + i * 1.57; sparkle(ctx, hx - 70 * k + Math.cos(an) * 120 * k, hy + 30 * k + Math.sin(an) * 70 * k, (18 + 10 * Math.sin(t * 8 + i)) * k * a, .9); } break;
+    case 'sad': cloud(ctx, hx - 50 * k, hy - 40 * k, 55 * k * a, 3, .95); for (let i = 0; i < 3; i++) { const p = (t * 1.4 + i / 3) % 1; line(ctx, hx - 100 * k + i * 50 * k, hy + p * 150 * k, hx - 106 * k + i * 50 * k, hy + p * 150 * k + 24 * k, 7 * k, `rgba(110,170,255,${1 - p})`); } break;
+    case 'worried': sweat(ctx, hx, hy + 50 * k + ((t * 30) % 30) * k, 32 * k * a, .95); break;
+    case 'shock': case 'wow': case 'scared': icon(ctx, 'ex', hx, hy - 10 * k, .85 * k * a, t); break;
+    case 'think': icon(ctx, 'q', hx, hy - 20 * k + Math.sin(t * 3) * 10 * k, .8 * k * a, t); for (let i = 0; i < 3; i++) { circle(ctx, hx - 80 * k + i * 22 * k, hy + 100 * k - i * 26 * k, (8 + i * 4) * k * a); ctx.fillStyle = '#ffffff'; ctx.fill(); } break;
+    case 'angry': puff(ctx, hx, hy + 20 * k - ((t * 60) % 60) * k, 45 * k * a, .8, '#ffffff', 2); puff(ctx, hx - 170 * k, hy + 20 * k - ((t * 60 + 30) % 60) * k, 40 * k * a, .8, '#ffffff', 5); break;
+  }
+}
+function camFlow(t, lt, d, o = {}) {
+  const dir = o.dir ?? 1, z0 = o.from ?? (dir > 0 ? 1 : 1.12), z1 = o.to ?? (dir > 0 ? 1.12 : 1);
+  let z = lerp(z0, z1, ease(clamp(lt / Math.max(d, .1))));
+  const st = t - lt, P = (o.punch || []).concat(o.auto === false ? [] : moodList().filter(([tt, m]) => tt >= st - .01 && tt < st + d && STRONG_MOODS.includes(m)).map(e => e[0]));
+  for (const pt of P) { const u = t - pt; if (u > 0 && u < .9) z += .12 * (u < .15 ? easeOut(u / .15) : 1 - ease((u - .15) / .75)); }
+  const h = handheld(t, o.shake ?? 3), f = o.focus || [540, 900], fk = clamp((z - 1) * 4);
+  return { x: lerp(540, f[0], fk) + h[0], y: lerp(960, f[1], fk) + h[1], z, r: o.r || 0 };
+}
+function loveBtn(ctx, x, y, s = 1, t = 0, done = 0) {
+  if (s <= 0) return; ctx.save(); ctx.translate(x, y); const kk = 1 + .25 * Math.sin(clamp(done) * Math.PI); ctx.scale(s * kk, s * kk);
+  ctx.shadowColor = 'rgba(20,10,40,.3)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 10; circle(ctx, 0, 0, 110); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.shadowColor = 'transparent';
+  ctx.beginPath(); ctx.moveTo(0, 52); ctx.bezierCurveTo(-120, -20, -55, -100, 0, -45); ctx.bezierCurveTo(55, -100, 120, -20, 0, 52); ctx.closePath();
+  if (done >= 1) { ctx.fillStyle = '#ff3b5c'; ctx.fill(); } ctx.lineWidth = 12; ctx.strokeStyle = done >= 1 ? '#ff3b5c' : '#2a2433'; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.restore();
+  if (done >= 1) for (let i = 0; i < 4; i++) { const u = ((t / 1.6) + i * .25) % 1; icon(ctx, 'heart', x + Math.sin(i * 2 + u * 6) * 60 * s, y - 120 * s - u * 260 * s, .45 * s * (1 - u), t); }
+}
+// ===================== AKHIR MODUL KARAKTER =====================
+
+</script>
+<script>
+// ===================== REEL — bagian ini yang ditulis ulang untuk tiap video =====================
+const REEL = {
+  title: 'Kenapa langit malam gelap?',
+  file: 'kenapa-langit-malam-gelap',
+  lang: 'id-ID',
+  sfxVol: .6,
+  // script = narasi TANPA tag [ ], satu kalimat per entri, sama persis dengan yang dibaca di MP3
+  script: [
+    'Kenapa langit malam gelap?',
+    'Kalau kamu suka fakta unik seperti ini, subscribe dulu ya, biar nggak ketinggalan video berikutnya.',
+    'Padahal ada miliaran galaksi yang penuh bintang.',
+    'Ternyata cahaya dari bintang yang sangat jauh belum sempat sampai ke mata kita.',
+    'Kalau video ini bikin kamu tambah pintar, klik tombol love-nya ya.',
+    'Menurut kamu, fakta ini bikin kaget nggak? Tulis jawabanmu di kolom komentar.',
+  ],
+  // ekspresi karakter per kalimat (diambil dari tag ElevenLabs), boleh ganti di tengah kalimat: { indeksKata: 'mood' }
+  mood: ['think', 'happy', 'shock', { 0: 'explain', 9: 'laugh' }, 'cheer', { 0: 'think', 7: 'happy' }],
+  captions: {},
+};
+function stars(ctx, seed, n, t, a = 1) {
+  const R = rng(seed); ctx.save(); ctx.globalAlpha *= a;
+  for (let i = 0; i < n; i++) { const x = R() * 1480 - 200, y = R() * 1800 - 300, r = 1.5 + R() * 4, tw = .55 + .45 * Math.sin(t * 2 + i * 1.7); circle(ctx, x, y, r * tw + 1); ctx.fillStyle = '#fff'; ctx.fill(); if (r > 5) sparkle(ctx, x, y, r * 4 * tw, .8); }
+  ctx.restore();
+}
+function moon(ctx, x, y, r) {
+  const g = ctx.createRadialGradient(x, y, r * .5, x, y, r * 3); g.addColorStop(0, 'rgba(220,230,255,.35)'); g.addColorStop(1, 'rgba(220,230,255,0)'); ctx.fillStyle = g; ctx.fillRect(x - r * 3, y - r * 3, r * 6, r * 6);
+  circle(ctx, x, y, r); ctx.fillStyle = '#f4f1dc'; ctx.fill();
+}
+function nightScene(ctx, cam, t, seed) {
+  CAM(ctx, cam, .05); sky(ctx, '#070b24', '#1d2a5c'); CAM(ctx, cam, .1); stars(ctx, seed, 70, t); moon(ctx, 830, 330, 75);
+  CAM(ctx, cam, .5); ctx.beginPath(); ctx.ellipse(300, 1330, 600, 220, 0, Math.PI, 0); ctx.lineTo(900, 3000); ctx.lineTo(-300, 3000); ctx.fillStyle = '#1f3a4a'; ctx.fill();
+  CAM(ctx, cam, 1); ground(ctx, 1450, '#24474a', '#132a2e');
+}
+function galaxy(ctx, x, y, r, rot, hue) {
+  if (r <= 0) return; ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(1, .55);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r); g.addColorStop(0, 'rgba(255,250,230,.95)'); g.addColorStop(.25, hexA(hue, .6)); g.addColorStop(1, hexA(hue, 0)); circle(ctx, 0, 0, r); ctx.fillStyle = g; ctx.fill();
+  for (let k = 0; k < 2; k++) { ctx.beginPath(); for (let i = 0; i <= 40; i++) { const u = i / 40, an = k * Math.PI + u * 4.2, rr = r * .15 + u * r * .85; ctx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr); } ctx.lineWidth = r * .12; ctx.strokeStyle = hexA(hue, .55); ctx.lineCap = 'round'; ctx.stroke(); }
+  ctx.restore();
+}
+function photon(ctx, x, y, r, dir) {
+  for (let i = 6; i >= 1; i--) { circle(ctx, x + dir[0] * i * r * .9, y + dir[1] * i * r * .9, r * (1 - i * .12)); ctx.fillStyle = 'rgba(255,243,160,.14)'; ctx.fill(); }
+  ctx.save(); ctx.shadowColor = '#fff3a0'; ctx.shadowBlur = 30; circle(ctx, x, y, r); ctx.fillStyle = '#fff'; ctx.fill(); ctx.restore();
+}
+function studio(ctx, cam, t, a, b, c) {
+  CAM(ctx, cam, .05); sky3(ctx, a, b, c);
+  CAM(ctx, cam, .2); for (let i = 0; i < 7; i++) { circle(ctx, 140 + i * 150, 300 + Math.sin(i * 1.7 + t) * 40, 50 + (i % 3) * 30); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fill(); }
+  CAM(ctx, cam, 1); ground(ctx, 1460, '#ffffff', '#e9ecf5');
+}
+
+// 1. hook: karakter bingung menatap langit malam, kamera zoom in pelan
+scene({ s: 0, draw(ctx, lt, t, d) {
+  const cam = camFlow(t, lt, d, { dir: 1, focus: [540, 1000] });
+  nightScene(ctx, cam, t, 1);
+  drawChar(ctx, { x: 540, y: 1790, s: 1000, t, air: (1 - easeOut(clamp(lt / .4))) * 200 });
+} });
+sfx('swish', 0, 0, .05);
+// 2. CTA subscribe natural setelah hook: karakter meluncur masuk, lompat saat tombol ditekan
+scene({ s: 1, draw(ctx, lt, t, d) {
+  studio(ctx, camFlow(t, lt, d, { dir: -1, shake: 2 }), t, '#ffe7c2', '#ffd5e5', '#cfe3ff');
+  const done = inv(T(1, 9), T(1, 9) + .25, t), ring = t > T(1, 10) ? 1 - inv(T(1, 12), T(1, 14), t) : 0;
+  subscribeBtn(ctx, 500, 560, popIn(t, T(1, 7) - .25, .45), done);
+  bell(ctx, 880, 560, popIn(t, T(1, 9) + .15), t, ring);
+  if (done >= 1) sparkle(ctx, 760, 480, 40 * popIn(t, T(1, 9) + .25), 1);
+  const jump = t > T(1, 9) ? Math.abs(Math.sin((t - T(1, 9)) * 6)) * 70 * (1 - inv(T(1, 9), T(1, 9) + 1.5, t)) : 0;
+  drawChar(ctx, { x: kf(lt, [[0, 1250], [.5, 380, easeOut]]), y: 1740, s: 900, t, air: jump });
+} });
+sfx('swish', 1, 0); sfx('swish', 1, 7, -.25); sfx('tap', 1, 9); sfx('ding', 1, 10, 0, .7);
+// 3. miliaran galaksi bermunculan, kamera zoom out
+const GAL = (() => { const R = rng(11), a = []; for (let i = 0; i < 22; i++) a.push([60 + R() * 960, 240 + R() * 860, 40 + R() * 90, R() * 3, ['#b9a6ff', '#7fc8ff', '#ff9bd2', '#ffd27f'][i % 4], R() * .8]); return a; })();
+scene({ s: 2, draw(ctx, lt, t, d) {
+  const cam = camFlow(t, lt, d, { dir: -1, from: 1.15, to: 1 });
+  CAM(ctx, cam, .05); sky(ctx, '#05061a', '#14123a'); CAM(ctx, cam, .2); stars(ctx, 3, 110, t, .8);
+  CAM(ctx, cam, .6); GAL.forEach(g => galaxy(ctx, g[0], g[1], g[2] * popIn(t, T(2, 2) + g[5], .45), g[3] + t * .1, g[4]));
+  CAM(ctx, cam, 1);
+  drawChar(ctx, { x: 540, y: 1740, s: 900, t, air: 30 + Math.sin(t * 2) * 15, shadow: false });
+} });
+sfx('sparkle', 2, 2); sfx('swish', 2, 3);
+// 4. jawaban: cahaya belum sampai ke mata (foton terbang ke kepala karakter)
+scene({ s: 3, draw(ctx, lt, t, d) {
+  const cam = camFlow(t, lt, d, { dir: 1, focus: [600, 1000] });
+  nightScene(ctx, cam, t, 9);
+  CAM(ctx, cam, 1);
+  const c = drawChar(ctx, { x: kf(lt, [[0, 420], [1.2, 600]]), y: 1740, s: 900, t });
+  const ex = c.x, ey = c.top + c.h * .18, p = easeOut(inv(T(3, 1), T(3, 9), t)), end = t > T(3, 9);
+  if (p > 0 && !end) { const px = lerp(150, ex, p), py = lerp(260, ey, p); ctx.save(); ctx.setLineDash([14, 22]); line(ctx, 150, 260, px, py, 5, 'rgba(255,240,170,.35)'); ctx.restore(); photon(ctx, px, py, 18, [-.43, -.9]); }
+  if (t > T(3, 7) && !end) icon(ctx, 'clock', 250, 900, .8 * popIn(t, T(3, 7)), t * 5);
+} });
+sfx('tap', 3, 7); sfx('sparkle', 3, 9);
+// 5. CTA love
+scene({ s: 4, draw(ctx, lt, t, d) {
+  studio(ctx, camFlow(t, lt, d, { dir: 1, shake: 2, focus: [600, 900] }), t, '#ffe1ea', '#fff0d9', '#dcefff');
+  loveBtn(ctx, 760, 560, popIn(t, T(4, 7) - .2, .45), t, inv(T(4, 9), T(4, 9) + .25, t));
+  drawChar(ctx, { x: 330, y: 1740, s: 900, t });
+} });
+sfx('swish', 4, 7, -.2); sfx('tap', 4, 9); sfx('sparkle', 4, 9, .1);
+// 6. CTA komentar (penutup)
+scene({ s: 5, tr: 'cut', draw(ctx, lt, t, d) {
+  studio(ctx, camFlow(t, lt, d, { dir: -1, shake: 2 }), t, '#cfe3ff', '#ffe7c2', '#ffd5e5');
+  commentBox(ctx, 540, 560, popIn(t, T(5, 7) - .2, .45), 'Kaget banget!', inv(T(5, 8), TE(5, -1), t));
+  drawChar(ctx, { x: 540, y: 1740, s: 900, t });
+} });
+sfx('swish', 5, 7, -.2); sfx('ding', 5, -1, .3, .8);
+</script>
+<script>const VO_B64 = '';</script>
+<script>CHAR_LOAD().then(START);</script>
+</body></html>
