@@ -8,8 +8,8 @@
   "producer": {
     "status": "idle",
     "short_label": "⚠️ Produksi Gagal",
-    "task": "Error: ElevenLabs API error (402): {\"detail\":{\"type\":\"payment_required\",\"code\":\"paid_plan_re",
-    "updated_at": "10 Dec 2026, 06:33 WIB"
+    "task": "Error: Command '['node', 'skill-animationytArifin/scripts/snap.js', 'output.html', 'preview.",
+    "updated_at": "10 Dec 2026, 07:56 WIB"
   },
   "upload": {
     "status": "idle",
