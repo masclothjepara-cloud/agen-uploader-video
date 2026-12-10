@@ -90,7 +90,6 @@ Balas HANYA dalam format JSON murni tanpa markdown ```json:
 }}
 """
     models_to_try = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
-    response = None
 
     for attempt in range(4):
         model_name = models_to_try[attempt % len(models_to_try)]
@@ -99,22 +98,30 @@ Balas HANYA dalam format JSON murni tanpa markdown ```json:
                 model=model_name,
                 contents=prompt,
             )
-            break
+            raw = response.text.strip()
+            raw = re.sub(r"^```json\s*", "", raw)
+            raw = re.sub(r"\s*```$", "", raw)
+            pkg = json.loads(raw)
+
+            with open("reel.js", "w", encoding="utf-8") as f:
+                f.write(pkg["reel_js"])
+
+            chk = subprocess.run(["node", "--check", "reel.js"], capture_output=True, text=True)
+            if chk.returncode != 0:
+                print(f"Sintaks reel.js belum valid (percobaan {attempt + 1}/4): {chk.stderr[:200]}")
+                continue
+
+            return pkg
         except Exception as e:
             err_msg = str(e)
             if "503" in err_msg or "UNAVAILABLE" in err_msg or "429" in err_msg:
                 print(f"Server {model_name} sibuk (percobaan {attempt + 1}/4), menunggu 15 detik...")
                 time.sleep(15)
             else:
-                raise e
+                print(f"Percobaan {attempt + 1}/4 gagal: {err_msg[:200]}")
+                time.sleep(5)
 
-    if response is None:
-        raise RuntimeError("Seluruh percobaan ke Gemini API gagal karena server sibuk (503).")
-
-    raw = response.text.strip()
-    raw = re.sub(r"^```json\s*", "", raw)
-    raw = re.sub(r"\s*```$", "", raw)
-    return json.loads(raw)
+    raise RuntimeError("Gagal menghasilkan naskah & reel.js valid setelah 4 percobaan.")
 
 
 def synthesize_elevenlabs_v3(tagged_text, out_mp3):
@@ -140,6 +147,16 @@ def synthesize_elevenlabs_v3(tagged_text, out_mp3):
     print(f"Audio ElevenLabs v3 tersimpan: {out_mp3} ({os.path.getsize(out_mp3) / 1024:.1f} KB)")
 
 
+def run_cmd(cmd):
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.stdout:
+        print(res.stdout)
+    if res.returncode != 0:
+        if res.stderr:
+            print("STDERR:", res.stderr)
+        raise RuntimeError(f"Perintah gagal ({' '.join(cmd)}): {res.stderr[-400:]}")
+
+
 def send_video_to_telegram(mp4_path, caption_text):
     url = f"{PROTO}{TG_HOST}/bot{BOT_TOKEN}/sendVideo"
     with open(mp4_path, "rb") as video_file:
@@ -162,33 +179,15 @@ def run_production():
         title = pkg["title"]
         caption = pkg["caption"]
         tagged_narration = pkg["tagged_narration"]
-        reel_js = pkg["reel_js"]
-
-        with open("reel.js", "w", encoding="utf-8") as f:
-            f.write(reel_js)
 
         update_agent_status("producer", "working", "🎙️ Voice-Over AI...", f"Membuat suara ElevenLabs v3: {title}")
         synthesize_elevenlabs_v3(tagged_narration, "voiceover.mp3")
 
         update_agent_status("producer", "working", "🎞️ Merender MP4...", f"Merender animasi 1080x1920: {title}")
-        subprocess.run(
-            ["python3", "-I", f"{SKILL_DIR}/scripts/make_html.py", f"{SKILL_DIR}/assets/template.html", "reel.js", "output.html", title],
-            check=True,
-        )
-        subprocess.run(
-            ["python3", "-I", f"{SKILL_DIR}/scripts/embed.py", "output.html", "vo=voiceover.mp3"],
-            check=True,
-        )
-
-        subprocess.run(
-            ["node", f"{SKILL_DIR}/scripts/snap.js", "output.html", "preview.jpg", "scenes"],
-            check=True,
-        )
-
-        subprocess.run(
-            ["node", f"{SKILL_DIR}/scripts/render_mp4.js", "output.html", "final_short.mp4", FONT_DIR],
-            check=True,
-        )
+        run_cmd(["python3", "-I", f"{SKILL_DIR}/scripts/make_html.py", f"{SKILL_DIR}/assets/template.html", "reel.js", "output.html", title])
+        run_cmd(["python3", "-I", f"{SKILL_DIR}/scripts/embed.py", "output.html", "vo=voiceover.mp3"])
+        run_cmd(["node", f"{SKILL_DIR}/scripts/snap.js", "output.html", "preview.jpg", "scenes"])
+        run_cmd(["node", f"{SKILL_DIR}/scripts/render_mp4.js", "output.html", "final_short.mp4", FONT_DIR])
 
         send_video_to_telegram("final_short.mp4", f"{title} — {caption}")
 
