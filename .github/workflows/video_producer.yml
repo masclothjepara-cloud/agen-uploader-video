@@ -26,12 +26,14 @@ jobs:
           node-version: '20'
 
       - name: Install Python & Node Dependencies + Font Poppins
-        run: |
-          pip install -r requirements.txt
-          npm install playwright
-          npx playwright install chromium --with-deps
-          npm pack @fontsource/poppins@5.0.8
-          tar xzf fontsource-poppins-5.0.8.tgz
+    run: |
+      sudo apt-get update && sudo apt-get install -y ffmpeg
+      pip install -r requirements.txt
+      pip install pillow
+      npm install playwright
+      npx playwright install chromium --with-deps
+      npm pack @fontsource/poppins@5.0.8
+      tar xzf fontsource-poppins-5.0.8.tgz
 
       - name: Jalankan Agen Produksi Video
         env:
