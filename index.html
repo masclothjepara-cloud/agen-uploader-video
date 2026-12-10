@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Menara Sains 3D — Studio Kantor 4 Ruangan</title>
+  <title>Studio Sains 3D — Kantor Kreatif 4 Ruangan</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -277,9 +277,8 @@
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b1120);
-    scene.fog = new THREE.FogExp2(0x0b1120, 0.01);
+    scene.fog = new THREE.FogExp2(0x0b1120, 0.0095);
 
-    // Kamera Isometrik Studio 1 Lantai
     const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 250);
     camera.position.set(22, 20, 22);
 
@@ -295,7 +294,7 @@
     controls.target.set(0, 0.8, 0);
 
     // Pencahayaan Studio Hangat
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.95);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.92);
     scene.add(hemiLight);
 
     const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
@@ -304,13 +303,39 @@
     dirLight.shadow.mapSize.set(2048, 2048);
     scene.add(dirLight);
 
-    // Lantai Utama Kantor (16 x 16)
     const officeGroup = new THREE.Group();
     scene.add(officeGroup);
 
+    // Helper Tekstur Kanvas untuk Papan Tanda, Grafik & Sticky Notes
+    function makeCanvasTexture(width, height, drawFn) {
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      const ctx = c.getContext('2d');
+      drawFn(ctx, width, height);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    // Lantai Utama Kantor dengan Pola Ubin Halus
+    const floorTex = makeCanvasTexture(512, 512, (ctx, w, h) => {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      const step = 64;
+      for (let i = 0; i <= w; i += step) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, h); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
+      }
+    });
+    floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
+    floorTex.repeat.set(4, 4);
+
     const mainFloor = new THREE.Mesh(
       new THREE.BoxGeometry(16, 0.35, 16),
-      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.78 })
+      new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.78 })
     );
     mainFloor.position.y = -0.175;
     mainFloor.receiveShadow = true;
@@ -318,16 +343,16 @@
 
     // Dinding Luar Belakang & Kiri (Cutaway Isometrik)
     const outerWallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
-    const backOuterWall = new THREE.Mesh(new THREE.BoxGeometry(16, 3.2, 0.28), outerWallMat);
-    backOuterWall.position.set(0, 1.6, -7.86);
+    const backOuterWall = new THREE.Mesh(new THREE.BoxGeometry(16, 3.3, 0.28), outerWallMat);
+    backOuterWall.position.set(0, 1.65, -7.86);
     backOuterWall.receiveShadow = true;
 
-    const leftOuterWall = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.2, 16), outerWallMat);
-    leftOuterWall.position.set(-7.86, 1.6, 0);
+    const leftOuterWall = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.3, 16), outerWallMat);
+    leftOuterWall.position.set(-7.86, 1.65, 0);
     leftOuterWall.receiveShadow = true;
     officeGroup.add(backOuterWall, leftOuterWall);
 
-    // Sekat Pembagi 4 Ruangan (Menyisakan Lorong Tengah X: -2.2..2.2 & Z: -2.2..2.2)
+    // Sekat Kaca Pembagi 4 Ruangan
     const glassPartMat = new THREE.MeshPhysicalMaterial({
       color: 0x38bdf8,
       transparent: true,
@@ -346,102 +371,332 @@
       officeGroup.add(glass, topBar, botBar);
     }
 
-    // Sekat Vertikal (Memisahkan Kiri & Kanan, terbuka di lorong tengah)
     addPartition(0, -5.2, 0.14, 5.2);
     addPartition(0, 5.2, 0.14, 5.2);
-    // Sekat Horizontal (Memisahkan Belakang & Depan, terbuka di lorong tengah)
     addPartition(-5.2, 0, 5.2, 0.14);
     addPartition(5.2, 0, 5.2, 0.14);
 
-    // Area Lounge Tengah & Dekorasi Bersama
-    // Karpet Lounge Tengah
+    // ==================== DEKORASI AREA UMUM & LORONG TENGAH ====================
+    // 1. Papan Neon "STUDIO SAINS AI" di Dinding Belakang Tengah
+    const neonTex = makeCanvasTexture(512, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(6, 6, w - 12, h - 12);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 42px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('STUDIO SAINS AI', w / 2, h / 2);
+    });
+    const neonSign = new THREE.Mesh(
+      new THREE.BoxGeometry(3.2, 0.72, 0.1),
+      new THREE.MeshStandardMaterial({ map: neonTex, emissive: 0x38bdf8, emissiveIntensity: 0.45 })
+    );
+    neonSign.position.set(0, 2.65, -7.68);
+    officeGroup.add(neonSign);
+
+    // 2. Jam Dinding Bulat dengan Jarum Berdetak
+    const clockGroup = new THREE.Group();
+    clockGroup.position.set(0, 1.75, -7.68);
+    const clockRim = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.42, 0.08, 24),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    );
+    clockRim.rotation.x = Math.PI / 2;
+    const clockFace = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.36, 0.36, 0.09, 24),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+    );
+    clockFace.rotation.x = Math.PI / 2;
+    const minuteHand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.03, 0.26, 0.02),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a })
+    );
+    minuteHand.position.set(0, 0.08, 0.06);
+    const hourHand = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.035, 0.02),
+      new THREE.MeshBasicMaterial({ color: 0xdc2626 })
+    );
+    hourHand.position.set(0.06, 0, 0.06);
+    clockGroup.add(clockRim, clockFace, minuteHand, hourHand);
+    officeGroup.add(clockGroup);
+
+    // 3. Dispenser Air Galon di Samping Sekat Tengah Belakang
+    const dispenserGroup = new THREE.Group();
+    dispenserGroup.position.set(-0.75, 0, -7.25);
+    const dispBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.55, 1.05, 0.55),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 })
+    );
+    dispBody.position.y = 0.525;
+    dispBody.castShadow = true;
+    const waterGallon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.22, 0.52, 16),
+      new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
+    );
+    waterGallon.position.y = 1.3;
+    dispenserGroup.add(dispBody, waterGallon);
+    officeGroup.add(dispenserGroup);
+
+    // 4. Area Lounge Tengah (Karpet, Sofa Merah, Bantal, Bean Bag, Meja Kopi & Cangkir)
     const centerRug = new THREE.Mesh(
-      new THREE.BoxGeometry(3.4, 0.03, 3.4),
+      new THREE.BoxGeometry(3.8, 0.03, 3.8),
       new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.9 })
     );
     centerRug.position.set(0, 0.015, 0);
     centerRug.receiveShadow = true;
     officeGroup.add(centerRug);
 
-    // Sofa Merah Lounge di Tengah
     const sofaSeat = new THREE.Mesh(
-      new THREE.BoxGeometry(2.1, 0.42, 0.85),
+      new THREE.BoxGeometry(2.2, 0.42, 0.88),
       new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.7 })
     );
-    sofaSeat.position.set(0, 0.21, 0.9);
+    sofaSeat.position.set(0, 0.21, 1.05);
     sofaSeat.castShadow = true;
 
     const sofaBack = new THREE.Mesh(
-      new THREE.BoxGeometry(2.1, 0.52, 0.22),
+      new THREE.BoxGeometry(2.2, 0.54, 0.22),
       new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.7 })
     );
-    sofaBack.position.set(0, 0.62, 1.22);
+    sofaBack.position.set(0, 0.63, 1.38);
 
+    // Bantal Sofa Biru & Kuning
+    const pillow1 = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.34, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x2563eb })
+    );
+    pillow1.position.set(-0.68, 0.56, 1.15);
+    pillow1.rotation.z = 0.15;
+
+    const pillow2 = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.34, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+    );
+    pillow2.position.set(0.68, 0.56, 1.15);
+    pillow2.rotation.z = -0.15;
+
+    // Bean Bag Abu-abu di Samping Meja Kopi
+    const beanBag = new THREE.Mesh(
+      new THREE.SphereGeometry(0.46, 16, 12),
+      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85 })
+    );
+    beanBag.scale.set(1.1, 0.65, 1.1);
+    beanBag.position.set(-1.35, 0.24, -0.25);
+    beanBag.castShadow = true;
+
+    // Meja Kopi Bundar + Tumpukan Buku & 2 Cangkir
     const coffeeTable = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.52, 0.52, 0.34, 20),
+      new THREE.CylinderGeometry(0.56, 0.56, 0.34, 24),
       new THREE.MeshStandardMaterial({ color: 0xf8fafc })
     );
-    coffeeTable.position.set(0, 0.17, -0.35);
-    officeGroup.add(sofaSeat, sofaBack, coffeeTable);
+    coffeeTable.position.set(0.15, 0.17, -0.35);
+    coffeeTable.castShadow = true;
 
-    // Rak Buku Kayu di Dinding Belakang Tengah
+    const magBook = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.05, 0.24),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8 })
+    );
+    magBook.position.set(0.02, 0.365, -0.32);
+    magBook.rotation.y = 0.3;
+
+    const mug1 = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.05, 0.11, 12),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15 })
+    );
+    mug1.position.set(0.32, 0.395, -0.42);
+    officeGroup.add(sofaSeat, sofaBack, pillow1, pillow2, beanBag, coffeeTable, magBook, mug1);
+
+    // Tanaman Pot di 4 Sudut Luar Ruangan
+    [[-7.2, -7.2], [7.2, -7.2], [-7.2, 7.2], [7.2, 7.2]].forEach(([px, pz]) => {
+      const pot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.34, 0.24, 0.46, 12),
+        new THREE.MeshStandardMaterial({ color: 0xf1f5f9 })
+      );
+      pot.position.set(px, 0.23, pz);
+      pot.castShadow = true;
+      const leaf = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.5),
+        new THREE.MeshStandardMaterial({ color: 0x16a34a })
+      );
+      leaf.position.set(px, 0.74, pz);
+      leaf.castShadow = true;
+      officeGroup.add(pot, leaf);
+    });
+
+    // ==================== DEKORASI KHUSUS PER RUANGAN ====================
+    // RUANG 1 (Kiri Belakang - Video Producer): Tripod Kamera, Softbox Studio & Greenscreen Mini
+    const camTripod = new THREE.Group();
+    camTripod.position.set(-6.4, 0, -3.2);
+    const tripodPole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.04, 0.24, 1.35, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    );
+    tripodPole.position.y = 0.675;
+    const camBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.24, 0.44),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a })
+    );
+    camBody.position.y = 1.42;
+    const camLens = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.11, 0.22, 16),
+      new THREE.MeshStandardMaterial({ color: 0x334155 })
+    );
+    camLens.rotation.x = Math.PI / 2;
+    camLens.position.set(0, 1.42, 0.28);
+    const recLight = new THREE.Mesh(
+      new THREE.SphereGeometry(0.045, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    );
+    recLight.position.set(0.14, 1.52, 0.18);
+    camTripod.add(tripodPole, camBody, camLens, recLight);
+    camTripod.rotation.y = 0.65;
+    officeGroup.add(camTripod);
+
+    // Lampu Softbox Studio di Ruang 1
+    const softboxGroup = new THREE.Group();
+    softboxGroup.position.set(-2.6, 0, -6.6);
+    const sbStand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.22, 1.75, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    );
+    sbStand.position.y = 0.875;
+    const sbHead = new THREE.Mesh(
+      new THREE.BoxGeometry(0.65, 0.55, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfef08a, emissiveIntensity: 0.7 })
+    );
+    sbHead.position.set(0, 1.82, 0);
+    sbHead.rotation.y = -0.55;
+    softboxGroup.add(sbStand, sbHead);
+    officeGroup.add(softboxGroup);
+
+    // RUANG 2 (Kanan Belakang - Analytics Agent): Papan Grafik Warna-warni & Lemari Arsip Data
+    const chartTex = makeCanvasTexture(256, 128, (ctx, w, h) => {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      const bars = [
+        { x: 24, val: 65, c: '#3b82f6' },
+        { x: 54, val: 92, c: '#22c55e' },
+        { x: 84, val: 48, c: '#f59e0b' },
+        { x: 114, val: 105, c: '#ef4444' }
+      ];
+      bars.forEach((b) => {
+        ctx.fillStyle = b.c;
+        ctx.fillRect(b.x, h - 14 - b.val, 20, b.val);
+      });
+      ctx.beginPath();
+      ctx.arc(195, 64, 38, 0, Math.PI * 1.35);
+      ctx.lineTo(195, 64);
+      ctx.fillStyle = '#10b981';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(195, 64, 38, Math.PI * 1.35, Math.PI * 2);
+      ctx.lineTo(195, 64);
+      ctx.fillStyle = '#3b82f6';
+      ctx.fill();
+    });
+    const chartFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 1.35, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x334155 })
+    );
+    chartFrame.position.set(4.5, 2.0, -7.68);
+    const chartBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(2.42, 1.18, 0.09),
+      new THREE.MeshStandardMaterial({ map: chartTex })
+    );
+    chartBoard.position.set(4.5, 2.0, -7.67);
+    officeGroup.add(chartFrame, chartBoard);
+
+    const fileCabinet = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 1.55, 0.75),
+      new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.35 })
+    );
+    fileCabinet.position.set(6.9, 0.775, -6.9);
+    fileCabinet.castShadow = true;
+    officeGroup.add(fileCabinet);
+
+    // RUANG 3 (Kiri Depan - Idea & Script): Rak Buku Sains & Papan Sticky Notes di Dinding Kiri
     const bookshelf = new THREE.Mesh(
-      new THREE.BoxGeometry(2.2, 2.3, 0.55),
+      new THREE.BoxGeometry(0.55, 2.25, 2.1),
       new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.7 })
     );
-    bookshelf.position.set(-1.6, 1.15, -7.4);
+    bookshelf.position.set(-7.4, 1.125, 4.4);
     bookshelf.castShadow = true;
     officeGroup.add(bookshelf);
 
-    const bookColors = [0xef4444, 0x3b82f6, 0xeab308, 0x10b981];
+    const bookColors = [0xef4444, 0x3b82f6, 0xeab308, 0x10b981, 0xa855f7];
     for (let r = 0; r < 3; r++) {
       for (let b = 0; b < 5; b++) {
         const bk = new THREE.Mesh(
-          new THREE.BoxGeometry(0.28, 0.42, 0.36),
-          new THREE.MeshStandardMaterial({ color: bookColors[(r + b) % 4] })
+          new THREE.BoxGeometry(0.36, 0.4, 0.28),
+          new THREE.MeshStandardMaterial({ color: bookColors[(r + b) % 5] })
         );
-        bk.position.set(-2.3 + b * 0.35, 0.55 + r * 0.68, -7.35);
+        bk.position.set(-7.35, 0.52 + r * 0.66, 3.7 + b * 0.35);
         officeGroup.add(bk);
       }
     }
 
-    // Papan Grafik Besar di Dinding Belakang Kanan
-    const boardFrame = new THREE.Mesh(
-      new THREE.BoxGeometry(2.8, 1.4, 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x334155 })
+    // Papan Sticky Notes di Dinding Kiri Ruang 3
+    const stickyBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 1.2, 2.0),
+      new THREE.MeshStandardMaterial({ color: 0xfef3c7 })
     );
-    boardFrame.position.set(2.4, 1.9, -7.68);
-    const boardScreen = new THREE.Mesh(
-      new THREE.BoxGeometry(2.6, 1.2, 0.09),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x38bdf8, emissiveIntensity: 0.12 })
+    stickyBoard.position.set(-7.68, 2.0, 2.0);
+    officeGroup.add(stickyBoard);
+
+    const noteColors = [0xfef08a, 0xfecaca, 0xbae6fd, 0xbbf7d0];
+    for (let n = 0; n < 8; n++) {
+      const note = new THREE.Mesh(
+        new THREE.BoxGeometry(0.09, 0.22, 0.22),
+        new THREE.MeshBasicMaterial({ color: noteColors[n % 4] })
+      );
+      note.position.set(-7.66, 1.7 + Math.floor(n / 4) * 0.45, 1.35 + (n % 4) * 0.42);
+      officeGroup.add(note);
+    }
+
+    // RUANG 4 (Kanan Depan - YouTube Uploader): Mini Server Rack LED & Ring Light
+    const serverRack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 1.85, 0.85),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.5 })
     );
-    boardScreen.position.set(2.4, 1.9, -7.67);
-    officeGroup.add(boardFrame, boardScreen);
+    serverRack.position.set(6.9, 0.925, 2.5);
+    serverRack.castShadow = true;
+    officeGroup.add(serverRack);
 
-    // Tanaman Pot di Sudut Ruangan
-    [[-7.1, -7.1], [7.1, -7.1], [-7.1, 7.1], [7.1, 7.1]].forEach(([px, pz]) => {
-      const pot = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.24, 0.45, 12),
-        new THREE.MeshStandardMaterial({ color: 0xf1f5f9 })
+    const serverLeds = [];
+    for (let s = 0; s < 5; s++) {
+      const led = new THREE.Mesh(
+        new THREE.BoxGeometry(0.55, 0.06, 0.04),
+        new THREE.MeshBasicMaterial({ color: s % 2 === 0 ? 0x22c55e : 0x38bdf8 })
       );
-      pot.position.set(px, 0.225, pz);
-      const leaf = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.48),
-        new THREE.MeshStandardMaterial({ color: 0x16a34a })
-      );
-      leaf.position.set(px, 0.72, pz);
-      officeGroup.add(pot, leaf);
-    });
+      led.position.set(6.9, 0.45 + s * 0.3, 2.06);
+      officeGroup.add(led);
+      serverLeds.push(led);
+    }
 
-    // Konfigurasi 4 Ruangan & Agen Chibi
+    // Ring Light di Samping Meja Uploader
+    const ringStand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.2, 1.5, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    );
+    ringStand.position.set(6.3, 0.75, 4.2);
+    const ringLight = new THREE.Mesh(
+      new THREE.TorusGeometry(0.24, 0.035, 10, 24),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x38bdf8, emissiveIntensity: 0.9 })
+    );
+    ringLight.position.set(6.3, 1.62, 4.2);
+    ringLight.rotation.y = -0.4;
+    officeGroup.add(ringStand, ringLight);
+
+    // ==================== KONFIGURASI 4 RUANGAN & AGEN CHIBI ====================
     const roomsConfig = [
       {
         key: 'producer',
         label: 'Video Producer',
         roomName: 'Ruang 1',
         roomCenter: { x: -4.4, z: -4.4 },
-        deskPos: { x: -4.8, z: -5.4 },
-        deskRotY: 0, // Monitor menghadap +Z, kursi di depan meja (-Z menghadap +Z) -> kita buat kursi menghadap monitor
+        deskPos: { x: -4.8, z: -5.5 },
         shirtColor: 0xeab308,
         hairColor: 0x0f172a,
         accentColor: 0xfacc15
@@ -451,8 +706,7 @@
         label: 'Analytics Agent',
         roomName: 'Ruang 2',
         roomCenter: { x: 4.4, z: -4.4 },
-        deskPos: { x: 4.8, z: -5.4 },
-        deskRotY: 0,
+        deskPos: { x: 4.6, z: -5.5 },
         shirtColor: 0x16a34a,
         hairColor: 0x451a03,
         accentColor: 0x4ade80
@@ -462,8 +716,7 @@
         label: 'Idea & Script',
         roomName: 'Ruang 3',
         roomCenter: { x: -4.4, z: 4.4 },
-        deskPos: { x: -4.8, z: 4.4 },
-        deskRotY: 0,
+        deskPos: { x: -4.6, z: 4.4 },
         shirtColor: 0x9333ea,
         hairColor: 0x78350f,
         accentColor: 0xc084fc
@@ -473,8 +726,7 @@
         label: 'Uploader Agent',
         roomName: 'Ruang 4',
         roomCenter: { x: 4.4, z: 4.4 },
-        deskPos: { x: 4.8, z: 4.4 },
-        deskRotY: 0,
+        deskPos: { x: 4.6, z: 4.4 },
         shirtColor: 0x2563eb,
         hairColor: 0x1e293b,
         accentColor: 0x38bdf8
@@ -545,48 +797,61 @@
       roomRug.receiveShadow = true;
       officeGroup.add(roomRug);
 
-      // Meja Kerja & Monitor Komputer
+      // Meja Kerja & Dual Monitor
       const deskGroup = new THREE.Group();
       deskGroup.position.set(cfg.deskPos.x, 0, cfg.deskPos.z);
 
       const deskTop = new THREE.Mesh(
-        new THREE.BoxGeometry(2.3, 0.12, 1.05),
+        new THREE.BoxGeometry(2.5, 0.12, 1.1),
         new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.55 })
       );
       deskTop.position.y = 0.78;
       deskTop.castShadow = true;
 
-      const dLegGeo = new THREE.BoxGeometry(0.1, 0.76, 0.9);
+      const dLegGeo = new THREE.BoxGeometry(0.1, 0.76, 0.92);
       const dLegL = new THREE.Mesh(dLegGeo, new THREE.MeshStandardMaterial({ color: 0x334155 }));
-      dLegL.position.set(-1.0, 0.38, 0);
+      dLegL.position.set(-1.1, 0.38, 0);
       const dLegR = new THREE.Mesh(dLegGeo, new THREE.MeshStandardMaterial({ color: 0x334155 }));
-      dLegR.position.set(1.0, 0.38, 0);
+      dLegR.position.set(1.1, 0.38, 0);
 
-      const monitorStand = new THREE.Mesh(
-        new THREE.BoxGeometry(0.22, 0.25, 0.16),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b })
-      );
-      monitorStand.position.set(0, 0.95, -0.22);
-
+      // Monitor Utama & Monitor Kedua
       const monitorMat = new THREE.MeshStandardMaterial({
         color: 0x0f172a,
         emissive: cfg.accentColor,
         emissiveIntensity: 0.25
       });
-      const monitorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.7, 0.08), monitorMat);
-      monitorFrame.position.set(0, 1.32, -0.2);
+      const monitor1 = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.65, 0.08), monitorMat);
+      monitor1.position.set(-0.35, 1.28, -0.22);
+
+      const monitor2 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.58, 0.08), monitorMat);
+      monitor2.position.set(0.65, 1.25, -0.15);
+      monitor2.rotation.y = -0.28;
 
       const keyboard = new THREE.Mesh(
         new THREE.BoxGeometry(0.68, 0.04, 0.24),
         new THREE.MeshStandardMaterial({ color: 0x334155 })
       );
-      keyboard.position.set(0, 0.86, 0.18);
+      keyboard.position.set(-0.2, 0.86, 0.2);
 
-      deskGroup.add(deskTop, dLegL, dLegR, monitorStand, monitorFrame, keyboard);
+      // Aksesoris Meja (Cangkir Kopi & Tumpukan Kertas)
+      const deskMug = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.05, 0.12, 12),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+      );
+      deskMug.position.set(0.95, 0.9, 0.25);
+
+      const paperStack = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.04, 0.24),
+        new THREE.MeshStandardMaterial({ color: 0xfef08a })
+      );
+      paperStack.position.set(-0.92, 0.86, 0.22);
+      paperStack.rotation.y = 0.2;
+
+      deskGroup.add(deskTop, dLegL, dLegR, monitor1, monitor2, keyboard, deskMug, paperStack);
       officeGroup.add(deskGroup);
 
-      // Kursi Kantor Putar (Di Depan Meja, Menghadap -Z)
-      const chairPos = { x: cfg.deskPos.x, z: cfg.deskPos.z + 0.85 };
+      // Kursi Kantor Putar
+      const chairPos = { x: cfg.deskPos.x - 0.15, z: cfg.deskPos.z + 0.85 };
       const chair = new THREE.Group();
       chair.position.set(chairPos.x, 0, chairPos.z);
 
@@ -613,13 +878,11 @@
       chibi.root.position.set(cfg.roomCenter.x + 1.2, 0, cfg.roomCenter.z + 1.2);
       officeGroup.add(chibi.root);
 
-      // Floating Name Tag HTML
       const tagEl = document.createElement('div');
       tagEl.className = 'agent-tag';
       tagEl.innerHTML = `<span class="dot"></span><span>${cfg.roomName}: ${cfg.label}</span>`;
       labelsLayer.appendChild(tagEl);
 
-      // Rute Jalan Santai: Keluar Pintu Ruangan -> Lorong Tengah / Sofa / Rak Buku -> Kembali ke Ruangan
       const doorPoint = {
         x: cfg.roomCenter.x > 0 ? 1.8 : -1.8,
         z: cfg.roomCenter.z > 0 ? 1.8 : -1.8
@@ -628,10 +891,10 @@
       const patrolPath = [
         { x: cfg.roomCenter.x + 1.0, z: cfg.roomCenter.z + 1.0 },
         doorPoint,
-        { x: 0, z: -1.6 },   // Lorong tengah depan meja kopi
-        { x: 2.2, z: -6.4 }, // Depan papan grafik
-        { x: -1.5, z: -6.2 },// Depan rak buku
-        { x: -1.6, z: 0.8 }, // Samping sofa lounge
+        { x: 0, z: -1.65 },   // Meja kopi lounge tengah
+        { x: 3.4, z: -6.4 },  // Depan papan grafik
+        { x: -0.75, z: -6.3 },// Dekat dispenser air
+        { x: -1.7, z: 0.9 },  // Samping bean bag & sofa
         doorPoint
       ];
 
@@ -736,7 +999,6 @@
     fetchAgentStatus();
     setInterval(fetchAgentStatus, 10000);
 
-    // Loop Animasi Pergerakan Agen
     const clock = new THREE.Clock();
     const tempVec = new THREE.Vector3();
 
@@ -768,11 +1030,17 @@
       const dt = Math.min(clock.getDelta(), 0.05);
       const elapsed = clock.getElapsedTime();
 
+      // Animasi Jarum Jam Dinding & Lampu Server
+      minuteHand.rotation.z = -elapsed * 0.12;
+      hourHand.rotation.z = -elapsed * 0.01;
+      serverLeds.forEach((led, i) => {
+        led.visible = Math.sin(elapsed * 6 + i * 1.7) > -0.3;
+      });
+
       Object.values(agents).forEach((ag, idx) => {
         const { chibi, chairPos, doorPoint, cfg } = ag;
 
         if (ag.status === 'working') {
-          // Cek apakah agen masih di luar ruangannya (harus lewat pintu dulu agar tidak menembus kaca)
           const inOwnRoom =
             Math.sign(chibi.root.position.x) === Math.sign(cfg.roomCenter.x) &&
             Math.sign(chibi.root.position.z) === Math.sign(cfg.roomCenter.z) &&
@@ -782,14 +1050,12 @@
           if (!inOwnRoom) {
             const reachedDoor = moveCharacterToward(chibi, doorPoint.x, doorPoint.z, 2.5, dt, elapsed, idx);
             if (reachedDoor) {
-              // Masuk sedikit ke dalam pintu ruangan
               chibi.root.position.x += Math.sign(cfg.roomCenter.x) * 0.6;
               chibi.root.position.z += Math.sign(cfg.roomCenter.z) * 0.6;
             }
           } else {
             const seated = moveCharacterToward(chibi, chairPos.x, chairPos.z, 2.3, dt, elapsed, idx);
             if (seated) {
-              // Duduk di kursi menghadap monitor (-Z)
               chibi.root.position.set(chairPos.x, 0.14, chairPos.z - 0.05);
               chibi.root.rotation.y = Math.PI;
 
@@ -802,7 +1068,6 @@
             }
           }
         } else {
-          // MODE TIDAK BEKERJA: Berjalan santai mengelilingi ruangan & lorong tengah kantor
           const target = ag.patrolPath[ag.waypointIdx];
           const reached = moveCharacterToward(chibi, target.x, target.z, 1.25, dt, elapsed, idx);
 
@@ -822,7 +1087,6 @@
           }
         }
 
-        // Update posisi Floating Name Tag 2D mengikuti kepala karakter 3D
         chibi.root.getWorldPosition(tempVec);
         tempVec.y += 2.05;
         tempVec.project(camera);
