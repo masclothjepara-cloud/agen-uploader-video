@@ -26,14 +26,14 @@ jobs:
           node-version: '20'
 
       - name: Install Python & Node Dependencies + Font Poppins
-    run: |
-      sudo apt-get update && sudo apt-get install -y ffmpeg
-      pip install -r requirements.txt
-      pip install pillow
-      npm install playwright
-      npx playwright install chromium --with-deps
-      npm pack @fontsource/poppins@5.0.8
-      tar xzf fontsource-poppins-5.0.8.tgz
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install -r requirements.txt
+          pip install pillow
+          npm install playwright
+          npx playwright install chromium --with-deps
+          npm pack @fontsource/poppins@5.0.8
+          tar xzf fontsource-poppins-5.0.8.tgz
 
       - name: Jalankan Agen Produksi Video
         env:
@@ -53,5 +53,5 @@ jobs:
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
           git add agent_status.json
-          git commit -m "Update status video producer agent" || exit 0
+          git diff --quiet && git diff --staged --quiet || git commit -m "Update status producer 3D"
           git push
