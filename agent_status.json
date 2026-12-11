@@ -16,5 +16,11 @@
     "short_label": "Tayang di YouTube!",
     "task": "Berhasil mengunggah: Rahasia Sejarah Ini Sengaja Disembunyikan Dunia?! #Shorts",
     "updated_at": "11 Dec 2026, 07:05 WIB"
+  },
+  "analytics": {
+    "status": "success",
+    "short_label": "Laporan Terkirim!",
+    "task": "Evaluasi selesai (60 subscriber, 8444 total views). Laporan dikirim ke Telegram.",
+    "updated_at": "11 Dec 2026, 11:36 WIB"
   }
 }
