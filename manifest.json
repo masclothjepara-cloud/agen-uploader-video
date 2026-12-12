@@ -1,9 +1,9 @@
 {
-  "name": "Studio Sains AI — Control Center",
-  "short_name": "Studio Sains",
+  "name": "Agen AI Command Center",
+  "short_name": "Agen AI",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0b1120",
+  "background_color": "#090d16",
   "theme_color": "#0f172a",
   "icons": [
     {
