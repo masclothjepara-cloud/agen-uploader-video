@@ -2,6 +2,11 @@ name: Auto Video Producer (ElevenLabs + Stickman)
 
 on:
   workflow_dispatch:
+    inputs:
+      topic:
+        description: 'Ide topik khusus (opsional)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
