@@ -1,9 +1,7 @@
 import os
 import re
 import json
-import time
 import wave
-import math
 import subprocess
 import requests
 from datetime import datetime, timezone
@@ -73,7 +71,7 @@ ATURAN WAJIB NARASI (SANGAT PENTING):
    - [thoughtful] : penjelasan proses atau detail cara kerja
    - [amazed] : hasil luar biasa atau skala pencapaian
    - [happy] : kesimpulan positif yang menyenangkan
-2. Total 10–13 kalimat pendek (durasi baca 35–48 detik).
+2. Total 10-13 kalimat pendek (durasi baca 35-48 detik).
 3. Contoh gaya yang WAJIB ditiru:
    "[curious] Tahukah kamu kota kecil di Jawa Tengah yang terkenal karena ukirannya? [excited] Namanya Jepara, kota ukir kelas dunia. [friendly] Subscribe dulu, supaya kamu tidak ketinggalan fakta unik lainnya. [serious] Seni ukir kayu di Jepara sudah berkembang sejak ratusan tahun lalu."
 
@@ -86,34 +84,27 @@ Keluarkan HANYA JSON valid tanpa blok markdown:
 }}
 """
 
-   response = client.models.generate_content(
-        model="gemini-2.5-flash-preview-tts",
-        contents=voice_prompt,
+    response = client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=prompt,
         config=types.GenerateContentConfig(
-            response_modalities=["AUDIO"],
-            speech_config=types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                        voice_name="Puck"
-                    )
-                )
-            )
+            response_mime_type="application/json",
+            temperature=0.85
         )
     )
+
     raw_text = response.text.strip()
     raw_text = re.sub(r"^```json\s*|\s*```$", "", raw_text).strip()
     return json.loads(raw_text)
 
 
-# ==================== 2. GENERATOR SUARA GEMINI AUDIO (GRATIS) ====================
+# ==================== 2. GENERATOR SUARA GEMINI AUDIO ====================
 def save_pcm_or_wav(audio_bytes: bytes, out_path: str):
-    # Jika output dari Gemini sudah berupa header RIFF/WAV, simpan langsung
     if audio_bytes[:4] == b"RIFF":
         with open(out_path, "wb") as f:
             f.write(audio_bytes)
         return
 
-    # Jika output berupa raw PCM 24kHz mono 16-bit, bungkus menjadi file WAV valid
     with wave.open(out_path, "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
@@ -130,14 +121,14 @@ def generate_voiceover_gemini(client: genai.Client, narration_with_tags: str, ou
     )
 
     response = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-2.5-flash-preview-tts",
         contents=voice_prompt,
         config=types.GenerateContentConfig(
             response_modalities=["AUDIO"],
             speech_config=types.SpeechConfig(
                 voice_config=types.VoiceConfig(
                     prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                        voice_name="Puck"  # Pilihan suara pria energik: Puck, Charon, Fenrir | Wanita: Kore, Aoede
+                        voice_name="Puck"
                     )
                 )
             )
@@ -148,7 +139,6 @@ def generate_voiceover_gemini(client: genai.Client, narration_with_tags: str, ou
     audio_bytes = part.inline_data.data
     save_pcm_or_wav(audio_bytes, out_path)
 
-    # Hitung durasi audio memakai ffprobe
     cmd = [
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", out_path
@@ -187,7 +177,6 @@ def wrap_text(text: str, font, max_width: int, draw: ImageDraw.ImageDraw) -> lis
 
 
 def render_video_from_sentences(title: str, clean_narration: str, audio_path: str, total_duration: float, out_mp4: str):
-    # Pecah kalimat bersih untuk kartu subtitle dinamis
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', clean_narration) if s.strip()]
     if not sentences:
         sentences = [clean_narration]
@@ -216,7 +205,6 @@ def render_video_from_sentences(title: str, clean_narration: str, audio_path: st
         img = Image.new("RGB", (WIDTH, HEIGHT), c_top)
         draw = ImageDraw.Draw(img)
 
-        # Gradien latar vertikal
         for y in range(0, HEIGHT, 4):
             ratio = y / HEIGHT
             r = int(c_top[0] * (1 - ratio) + c_bot[0] * ratio)
@@ -224,11 +212,9 @@ def render_video_from_sentences(title: str, clean_narration: str, audio_path: st
             b = int(c_top[2] * (1 - ratio) + c_bot[2] * ratio)
             draw.rectangle([(0, y), (WIDTH, y + 4)], fill=(r, g, b))
 
-        # Lingkaran aksen dekoratif halus
         draw.ellipse([(140, 420), (940, 1220)], outline=accent, width=6)
         draw.ellipse([(240, 520), (840, 1120)], outline=(255, 255, 255), width=2)
 
-        # Header Topik di bagian atas
         draw.rounded_rectangle([(80, 150), (WIDTH - 80, 290)], radius=28, fill=(15, 23, 42), outline=accent, width=4)
         header_lines = wrap_text(clean_title[:52], title_font, WIDTH - 220, draw)
         hy = 185 if len(header_lines) == 1 else 168
@@ -238,7 +224,6 @@ def render_video_from_sentences(title: str, clean_narration: str, audio_path: st
             draw.text((hx, hy), hline, font=title_font, fill=accent)
             hy += 52
 
-        # Kartu Subtitle Tengah (Teks Bersih Tanpa Tag Emosi)
         lines = wrap_text(sentence, sub_font, WIDTH - 180, draw)
         block_h = len(lines) * 82 + 80
         box_top = (HEIGHT - block_h) // 2 + 40
@@ -254,12 +239,10 @@ def render_video_from_sentences(title: str, clean_narration: str, audio_path: st
         for line in lines:
             bbox = draw.textbbox((0, 0), line, font=sub_font)
             tx = (WIDTH - (bbox[2] - bbox[0])) // 2
-            # Bayangan teks agar kontras tinggi
             draw.text((tx + 3, ty + 3), line, font=sub_font, fill=(0, 0, 0))
             draw.text((tx, ty), line, font=sub_font, fill=(248, 250, 252))
             ty += 82
 
-        # Progress bar bagian bawah
         progress = (idx + 1) / len(sentences)
         draw.rounded_rectangle([(120, HEIGHT - 230), (WIDTH - 120, HEIGHT - 208)], radius=10, fill=(51, 65, 85))
         draw.rounded_rectangle(
@@ -273,14 +256,12 @@ def render_video_from_sentences(title: str, clean_narration: str, audio_path: st
         img.save(frame_path)
         concat_lines.append(f"file '{frame_path}'\nduration {seg_duration:.3f}")
 
-    # Duplikasi frame terakhir sesuai spesifikasi concat demuxer ffmpeg
     last_frame = os.path.abspath(f"frames/slide_{len(sentences) - 1:02d}.png")
     concat_lines.append(f"file '{last_frame}'")
 
     with open("slides.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(concat_lines))
 
-    # Gabungkan slide + audio menjadi video MP4 1080x1920 30fps
     ffmpeg_cmd = [
         "ffmpeg", "-y",
         "-f", "concat", "-safe", "0", "-i", "slides.txt",
@@ -336,7 +317,6 @@ def main():
         description = script_data.get("description", f"{title} #FaktaUnik #Sains").strip()
         raw_narration = script_data["narration"].strip()
 
-        # Bersihkan tag [curious], [excited], dll khusus untuk tampilan subtitle di layar
         clean_narration = re.sub(r"\[[a-zA-Z]+\]\s*", "", raw_narration).strip()
 
         print(f"Judul: {title}")
