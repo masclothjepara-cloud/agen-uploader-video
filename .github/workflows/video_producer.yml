@@ -26,7 +26,7 @@ jobs:
       - name: Install Dependencies
         run: |
           pip install --upgrade pip
-          pip install google-genai pillow requests
+          pip install google-genai pillow requests edge-tts pydub
 
       - name: Run Video Producer Agent
         env:
