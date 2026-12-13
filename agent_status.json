@@ -1,15 +1,16 @@
 {
   "idea": {
-    "status": "success",
+    "status": "idle",
     "short_label": "3 Ide Terkirim!",
     "task": "Berhasil menyusun 3 naskah & prompt visual Fakta Unik & Sains ke Telegram.",
-    "updated_at": "13 Dec 2026, 08:37 WIB"
+    "updated_at": "13 Dec 2026, 08:37 WIB",
+    "action": "Jalan santai di ruang riset..."
   },
   "producer": {
-    "status": "success",
-    "short_label": "Video Siap Tayang!",
-    "task": "Produksi selesai & masuk antrean upload: Kenapa Matahari Kelihatan Kuning?",
-    "updated_at": "12 Dec 2026, 16:07 WIB"
+    "status": "idle",
+    "action": "Gagal memproduksi video",
+    "detail": "404 NOT_FOUND. {'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash is no longer available to new user",
+    "updated_at": "2026-12-13T16:17:47.991648+00:00"
   },
   "upload": {
     "status": "idle",
