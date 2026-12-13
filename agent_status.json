@@ -9,8 +9,8 @@
   "producer": {
     "status": "idle",
     "action": "Gagal memproduksi video",
-    "detail": "404 NOT_FOUND. {'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash is no longer available to new user",
-    "updated_at": "2026-12-13T16:17:47.991648+00:00"
+    "detail": "400 INVALID_ARGUMENT. {'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"speechConfig\" at ",
+    "updated_at": "2026-12-13T16:21:27.480210+00:00"
   },
   "upload": {
     "status": "idle",
