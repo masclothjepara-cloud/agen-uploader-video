@@ -86,15 +86,20 @@ Keluarkan HANYA JSON valid tanpa blok markdown:
 }}
 """
 
-    response = client.models.generate_content(
-       model="gemini-3.5-flash-lite",
-        contents=prompt,
+   response = client.models.generate_content(
+        model="gemini-2.5-flash-preview-tts",
+        contents=voice_prompt,
         config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            temperature=0.85
+            response_modalities=["AUDIO"],
+            speech_config=types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                        voice_name="Puck"
+                    )
+                )
+            )
         )
     )
-
     raw_text = response.text.strip()
     raw_text = re.sub(r"^```json\s*|\s*```$", "", raw_text).strip()
     return json.loads(raw_text)
