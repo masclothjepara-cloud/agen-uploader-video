@@ -1,4 +1,4 @@
-name: Auto Video Producer (ElevenLabs + Stickman)
+name: Auto Video Producer
 
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ jobs:
   produce-video:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repo
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Python
@@ -23,38 +23,33 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Install Python & Node Dependencies + Font Poppins
+      - name: Install Dependencies
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
-          pip install -r requirements.txt
-          pip install pillow
-          npm install playwright
-          npx playwright install chromium --with-deps
-          npm pack @fontsource/poppins@5.0.8
-          tar xzf fontsource-poppins-5.0.8.tgz
+          pip install --upgrade pip
+          pip install google-genai pillow requests
 
-      - name: Jalankan Agen Produksi Video
+      - name: Run Video Producer Agent
         env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
-          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
-          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
-          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-        run: python video_producer_agent.py
+          CUSTOM_TOPIC: ${{ github.event.inputs.topic }}
+        run: |
+          python video_producer_agent.py
 
-      - name: Simpan Status Kantor 3D
+      - name: Upload Video Artifact (Cadangan)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-shorts-video
+          path: shorts_output.mp4
+          if-no-files-found: ignore
+
+      - name: Commit Status Studio 3D
         if: always()
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
           git add agent_status.json
-          git diff --quiet && git diff --staged --quiet || git commit -m "Update status producer 3D"
+          git diff --staged --quiet || git commit -m "Update status agen producer"
           git push
