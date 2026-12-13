@@ -1,9 +1,11 @@
 import os
 import re
 import json
-import wave
+import asyncio
 import subprocess
 import requests
+import edge_tts
+from pydub import AudioSegment
 from datetime import datetime, timezone
 from PIL import Image, ImageDraw, ImageFont
 from google import genai
@@ -17,8 +19,20 @@ CUSTOM_TOPIC = os.environ.get("CUSTOM_TOPIC", "").strip()
 
 WIDTH, HEIGHT = 1080, 1920
 OUTPUT_VIDEO = "shorts_output.mp4"
-OUTPUT_AUDIO = "voiceover.wav"
+OUTPUT_AUDIO = "voiceover.mp3"
 STATUS_FILE = "agent_status.json"
+
+# Pemetaan tag intonasi ke nada (pitch) & kecepatan (rate) Edge TTS
+EMOTION_PROSODY = {
+    "curious":    {"rate": "+4%",  "pitch": "+4Hz"},
+    "excited":    {"rate": "+10%", "pitch": "+6Hz"},
+    "friendly":   {"rate": "+5%",  "pitch": "+3Hz"},
+    "serious":    {"rate": "-4%",  "pitch": "-3Hz"},
+    "calm":       {"rate": "-6%",  "pitch": "-2Hz"},
+    "thoughtful": {"rate": "-3%",  "pitch": "+0Hz"},
+    "amazed":     {"rate": "+8%",  "pitch": "+5Hz"},
+    "happy":      {"rate": "+6%",  "pitch": "+4Hz"},
+}
 
 
 # ==================== UPDATE STATUS STUDIO 3D ====================
@@ -98,47 +112,37 @@ Keluarkan HANYA JSON valid tanpa blok markdown:
     return json.loads(raw_text)
 
 
-# ==================== 2. GENERATOR SUARA GEMINI AUDIO ====================
-def save_pcm_or_wav(audio_bytes: bytes, out_path: str):
-    if audio_bytes[:4] == b"RIFF":
-        with open(out_path, "wb") as f:
-            f.write(audio_bytes)
-        return
+# ==================== 2. GENERATOR SUARA EDGE TTS BERINTONASI ====================
+async def _build_emotional_audio(narration_with_tags: str, out_path: str, voice: str = "id-ID-ArdiNeural"):
+    segments = re.findall(r"\[([a-zA-Z]+)\]\s*([^\[]+)", narration_with_tags)
+    if not segments:
+        segments = [("friendly", narration_with_tags)]
 
-    with wave.open(out_path, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(24000)
-        wf.writeframes(audio_bytes)
+    combined = AudioSegment.empty()
+    for idx, (emotion, sentence) in enumerate(segments):
+        clean_sentence = sentence.strip()
+        if not clean_sentence:
+            continue
 
+        style = EMOTION_PROSODY.get(emotion.lower(), {"rate": "+2%", "pitch": "+0Hz"})
+        part_path = f"part_{idx:02d}.mp3"
 
-def generate_voiceover_gemini(client: genai.Client, narration_with_tags: str, out_path: str = OUTPUT_AUDIO) -> float:
-    voice_prompt = (
-        "Bacakan naskah Bahasa Indonesia berikut sebagai narator YouTube Shorts yang energik, jelas, dan alami. "
-        "Ikuti perubahan emosi sesuai tag dalam kurung siku [curious], [excited], [friendly], [serious], "
-        "[calm], [thoughtful], [amazed], [happy], tetapi JANGAN pernah mengucapkan kata di dalam tanda kurung siku:\n\n"
-        f"{narration_with_tags}"
-    )
-
-    response = client.models.generate_content(
-        model="gemini-2.5-flash-preview-tts",
-        contents=voice_prompt,
-        config=types.GenerateContentConfig(
-            response_modalities=["AUDIO"],
-            speech_config=types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
-                        voice_name="Puck"
-                    )
-                )
-            )
+        communicate = edge_tts.Communicate(
+            text=clean_sentence,
+            voice=voice,
+            rate=style["rate"],
+            pitch=style["pitch"]
         )
-    )
+        await communicate.save(part_path)
 
-    part = response.candidates[0].content.parts[0]
-    audio_bytes = part.inline_data.data
-    save_pcm_or_wav(audio_bytes, out_path)
+        seg_audio = AudioSegment.from_mp3(part_path)
+        combined += seg_audio + AudioSegment.silent(duration=180)
 
+    combined.export(out_path, format="mp3")
+
+
+def generate_voiceover(narration_with_tags: str, out_path: str = OUTPUT_AUDIO) -> float:
+    asyncio.run(_build_emotional_audio(narration_with_tags, out_path, voice="id-ID-ArdiNeural"))
     cmd = [
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", out_path
@@ -323,7 +327,7 @@ def main():
         print(f"Narasi TTS: {raw_narration}")
 
         update_agent_status("working", "Merekam suara narasi AI...", title)
-        duration = generate_voiceover_gemini(client, raw_narration, OUTPUT_AUDIO)
+        duration = generate_voiceover(raw_narration, OUTPUT_AUDIO)
         print(f"Durasi audio: {duration:.2f} detik")
 
         update_agent_status("working", "Merender video MP4 9:16...", title)
